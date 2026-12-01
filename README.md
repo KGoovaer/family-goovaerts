@@ -54,8 +54,8 @@ All integrations are optional; unconfigured ones show demo data (`DEMO_MODE=off`
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | service account key (JSON or file path) |
 | `GOOGLE_CALENDARS` | `calendarId\|Label\|#color;…` — first one receives new events |
 | `HA_URL`, `HA_TOKEN` | Home Assistant + long-lived token |
-| `HA_ENTITIES` | `light.keuken=Keuken,scene.film=Filmavond,…` shown under Huis |
-| `HA_WEATHER_ENTITY` | e.g. `weather.forecast_home`; else `WEATHER_LAT`/`WEATHER_LON` via Open-Meteo |
+| `HA_ENTITIES` | `light.keuken=Keuken,scene.film=Filmavond,…` shown under Huis; unset = all lights, scenes, covers (max 24) |
+| `HA_WEATHER_ENTITY` | e.g. `weather.forecast_home`; unset = first `weather.*` entity. Without HA: `WEATHER_LAT`/`WEATHER_LON` via Open-Meteo |
 | `RECYCLE_POSTCODE`, `RECYCLE_STREET`, `RECYCLE_HOUSENUMBER` | bin calendar |
 | `FOOD_PLANNER_URL` | food-planner base URL (cluster-internal is fine; images are proxied) |
 | `IMMICH_URL`, `IMMICH_API_KEY`, `IMMICH_ALBUM_ID` | photos; album limits the screensaver |

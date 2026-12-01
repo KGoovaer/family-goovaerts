@@ -10,6 +10,8 @@ const TOGGLE: Record<string, [string, string]> = {
   scene: ["scene", "turn_on"], script: ["script", "turn_on"], cover: ["cover", "toggle"], media_player: ["media_player", "media_play_pause"],
 };
 
+const AUTO_DOMAINS = ["light", "scene", "cover"];
+
 export function parseEntities(v: string | undefined): { id: string; label: string | null }[] {
   return (v ?? "").split(",").map((s) => s.trim()).filter(Boolean).map((s) => {
     const [id, label] = s.split("=").map((x) => x.trim());
@@ -21,6 +23,7 @@ export class HomeAssistant {
   readonly entities: { id: string; label: string | null }[];
   private base: string;
   private token: string;
+  private allowed = new Set<string>();
   constructor(base: string, token: string, entities: string | undefined) {
     this.base = base;
     this.token = token;
@@ -50,10 +53,27 @@ export class HomeAssistant {
     return r.service_response?.[entity]?.forecast ?? [];
   }
 
+  /** First weather.* entity, used when HA_WEATHER_ENTITY isn't set. */
+  async weatherEntity(): Promise<string | null> {
+    const states = (await this.api("/api/states")) as HaState[];
+    return states.find((s) => s.entity_id.startsWith("weather."))?.entity_id ?? null;
+  }
+
+  /** Without HA_ENTITIES: every light, scene and cover (max 24), lights first. */
+  private wallList(states: HaState[]): { id: string; label: string | null }[] {
+    if (this.entities.length) return this.entities;
+    return states
+      .filter((s) => AUTO_DOMAINS.includes(s.entity_id.split(".")[0]) && s.state !== "unavailable" && !s.attributes.hidden)
+      .sort((a, b) => AUTO_DOMAINS.indexOf(a.entity_id.split(".")[0]) - AUTO_DOMAINS.indexOf(b.entity_id.split(".")[0]) || String(a.attributes.friendly_name).localeCompare(String(b.attributes.friendly_name)))
+      .slice(0, 24)
+      .map((s) => ({ id: s.entity_id, label: null }));
+  }
+
   async devices(): Promise<Device[]> {
     const states = (await this.api("/api/states")) as HaState[];
     const byId = new Map(states.map((s) => [s.entity_id, s]));
-    return this.entities.map(({ id, label }) => {
+    this.allowed = new Set(this.wallList(states).map((e) => e.id));
+    return this.wallList(states).map(({ id, label }) => {
       const s = byId.get(id);
       return {
         id, domain: id.split(".")[0], name: label ?? s?.attributes.friendly_name ?? id,
@@ -63,7 +83,8 @@ export class HomeAssistant {
   }
 
   async toggle(id: string): Promise<void> {
-    if (!this.entities.some((e) => e.id === id)) throw new Error("entity not on the wall list");
+    const listed = this.entities.length ? this.entities.some((e) => e.id === id) : this.allowed.has(id);
+    if (!listed) throw new Error("entity not on the wall list");
     const [domain, service] = TOGGLE[id.split(".")[0]] ?? ["homeassistant", "toggle"];
     await this.api(`/api/services/${domain}/${service}`, { method: "POST", body: JSON.stringify({ entity_id: id }) });
   }

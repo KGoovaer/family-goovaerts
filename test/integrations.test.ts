@@ -71,3 +71,31 @@ test("HA entity list with optional labels; junk dropped", () => {
     { id: "scene.film", label: null },
   ]);
 });
+
+test("HA without HA_ENTITIES lists lights/scenes/covers and only toggles those", async () => {
+  const { HomeAssistant } = await import("../src/integrations/home-assistant.ts");
+  const ha = new HomeAssistant("http://ha", "t", undefined);
+  const states = [
+    { entity_id: "switch.boiler", state: "on", attributes: {} },
+    { entity_id: "scene.film", state: "scening", attributes: { friendly_name: "Film" } },
+    { entity_id: "light.keuken", state: "on", attributes: { friendly_name: "Keuken" } },
+    { entity_id: "light.dead", state: "unavailable", attributes: {} },
+    { entity_id: "weather.home", state: "rainy", attributes: {} },
+  ];
+  const posted: string[] = [];
+  const orig = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => {
+    if (String(url).endsWith("/api/states")) return Response.json(states);
+    posted.push(String(url));
+    return Response.json([]);
+  }) as typeof fetch;
+  try {
+    assert.deepEqual((await ha.devices()).map((d) => d.id), ["light.keuken", "scene.film"]);
+    assert.equal(await ha.weatherEntity(), "weather.home");
+    await ha.toggle("light.keuken");
+    await assert.rejects(ha.toggle("switch.boiler"), /not on the wall list/);
+    assert.deepEqual(posted, ["http://ha/api/services/light/toggle"]);
+  } finally {
+    globalThis.fetch = orig;
+  }
+});

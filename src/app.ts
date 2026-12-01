@@ -18,7 +18,7 @@ import { HomeAssistant, demoDevices } from "./integrations/home-assistant.ts";
 import { Immich, isAssetId } from "./integrations/immich.ts";
 import { FoodPlanner, demoMeals } from "./integrations/food-planner.ts";
 import { Recycle, demoPickups } from "./integrations/recycle.ts";
-import { demoWeather, haWeather, openMeteo } from "./integrations/weather.ts";
+import { demoWeather, haWeather, openMeteo, type Weather } from "./integrations/weather.ts";
 
 const WEB_DIR = fileURLToPath(new URL("../web/", import.meta.url));
 
@@ -84,7 +84,7 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
       today: today(), tz: TZ, demo,
       integrations: {
         calendar: Boolean(integ.calendar), homeAssistant: Boolean(integ.ha), immich: Boolean(integ.immich), foodPlanner: Boolean(integ.food), recycle: Boolean(integ.recycle),
-        weather: integ.ha && integ.weather.haEntity ? "home-assistant" : integ.weather.lat ? "open-meteo" : "none",
+        weather: integ.ha ? "home-assistant" : integ.weather.lat ? "open-meteo" : "none",
       },
       calendars: integ.calendar?.calendars.map((c) => ({ label: c.label, color: c.color })) ?? [],
       pinIsDefault: parentPin() === "0000",
@@ -175,10 +175,22 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
     send(res, 200, await upstream(`calendar:${from}:${days}`, 5 * 60_000, cal && (() => cal.events(from, days)), () => demoEvents(from)));
   });
 
-  r.on("GET", "/api/weather", async (_req, res) => {
+  /** HA weather (configured or auto-detected entity), else Open-Meteo for WEATHER_LAT/LON. */
+  function weatherLoader(): (() => Promise<Weather>) | null {
     const { ha, weather: w } = integ;
-    const load = ha && w.haEntity ? () => haWeather(ha, w.haEntity!) : w.lat && w.lon ? () => openMeteo(w.lat!, w.lon!) : null;
-    send(res, 200, await upstream("weather", 15 * 60_000, load, demoWeather));
+    if (ha) {
+      return async () => {
+        const entity = w.haEntity ?? (await ha.weatherEntity());
+        if (entity) return haWeather(ha, entity);
+        if (w.lat && w.lon) return openMeteo(w.lat, w.lon);
+        throw new Error("no weather.* entity in Home Assistant");
+      };
+    }
+    return w.lat && w.lon ? () => openMeteo(w.lat!, w.lon!) : null;
+  }
+
+  r.on("GET", "/api/weather", async (_req, res) => {
+    send(res, 200, await upstream("weather", 15 * 60_000, weatherLoader(), demoWeather));
   });
 
   r.on("GET", "/api/bins", async (_req, res) => {
@@ -235,7 +247,7 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
     const date = today();
     const [calendar, weather, bins, meals] = await Promise.all([
       upstream(`calendar:${date}:7`, 5 * 60_000, integ.calendar && (() => integ.calendar!.events(date, 7)), () => demoEvents(date)),
-      upstream("weather", 15 * 60_000, integ.ha && integ.weather.haEntity ? () => haWeather(integ.ha!, integ.weather.haEntity!) : integ.weather.lat && integ.weather.lon ? () => openMeteo(integ.weather.lat!, integ.weather.lon!) : null, demoWeather),
+      upstream("weather", 15 * 60_000, weatherLoader(), demoWeather),
       upstream("bins", 6 * 3600_000, integ.recycle && (() => integ.recycle!.pickups(21)), demoPickups),
       upstream(`meals:${date}`, 10 * 60_000, integ.food && (() => integ.food!.week()), demoMeals),
     ]);

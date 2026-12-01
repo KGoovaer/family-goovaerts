@@ -34,5 +34,7 @@ Schedule in Hermes (cron, e.g. 06:30 weekdays, 08:00 weekends):
    what to bring (gym bag, swimming gear), weather/clothing, bins to put out tonight, dinner. Kid-readable.
 3. `POST /api/brief`
 
-A ready-made skill is in [`hermes-skill/SKILL.md`](hermes-skill/SKILL.md): copy it to `~/.hermes/skills/family-dashboard/`
-on the Hermes host and set `FAMILY_DASHBOARD_URL` and `FAMILY_DASHBOARD_TOKEN` in its environment.
+A ready-made skill is in [`hermes-skill/SKILL.md`](hermes-skill/SKILL.md): copy it to
+`~/.hermes/skills/productivity/family-dashboard/` on the Hermes host and put `FAMILY_DASHBOARD_URL` and
+`FAMILY_DASHBOARD_TOKEN` in `~/.hermes/family-dashboard.env` (mode 600). Schedule the brief with
+`hermes cron create '30 6 * * *' --name family-morning-brief --skill family-dashboard --deliver local --timezone Europe/Brussels '<prompt>'`.

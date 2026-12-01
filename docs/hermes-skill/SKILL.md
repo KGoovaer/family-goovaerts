@@ -1,10 +1,22 @@
 ---
 name: family-dashboard
-description: Read and update the family kitchen dashboard — agenda, chores, points, rewards, notes, timers, lights, and the daily brief. Use when the family asks about today/this week, wants something on the wall or in the agenda, or for the scheduled morning brief.
+description: "Family kitchen wall dashboard: agenda, chores, points, rewards, notes, timers, lights, daily brief."
+version: 0.1.0
+author: KGoovaer
+license: MIT
+platforms: [linux, macos]
+metadata:
+  hermes:
+    tags: [Family, Calendar, Chores, Home, Dashboard]
+    related_skills: []
 ---
 
-The dashboard is at `$FAMILY_DASHBOARD_URL`; send `Authorization: Bearer $FAMILY_DASHBOARD_TOKEN` on every call.
-Answer the family in Dutch.
+Use when the family asks about today or this week, wants something on the wall or in the agenda,
+or for the scheduled morning brief.
+
+Load the connection first, in the same shell command as the call:
+`set -a; . ~/.hermes/family-dashboard.env; set +a` gives `$FAMILY_DASHBOARD_URL` and `$FAMILY_DASHBOARD_TOKEN`.
+Send `Authorization: Bearer $FAMILY_DASHBOARD_TOKEN` on every call. Answer the family in Dutch.
 
 ## Reading
 

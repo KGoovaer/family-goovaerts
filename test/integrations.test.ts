@@ -99,3 +99,18 @@ test("HA without HA_ENTITIES lists lights/scenes/covers and only toggles those",
     globalThis.fetch = orig;
   }
 });
+
+test("service account: JSON, base64 JSON; bad values fail without echoing them", async () => {
+  const { loadServiceAccount } = await import("../src/integrations/google-calendar.ts");
+  const sa = { client_email: "a@b", private_key: "SECRET-KEY-MATERIAL" };
+  assert.equal(loadServiceAccount({ GOOGLE_SERVICE_ACCOUNT_JSON: JSON.stringify(sa) })!.client_email, "a@b");
+  assert.equal(loadServiceAccount({ GOOGLE_SERVICE_ACCOUNT_JSON: Buffer.from(JSON.stringify(sa)).toString("base64") })!.client_email, "a@b");
+  const mangled = '["type":"service_account" "private_key":"SECRET-KEY-MATERIAL"]';
+  assert.throws(() => loadServiceAccount({ GOOGLE_SERVICE_ACCOUNT_JSON: mangled }), (e: Error) => !e.message.includes("SECRET"));
+});
+
+test("a broken integration config doesn't stop the app", async () => {
+  const { integrationsFromEnv } = await import("../src/app.ts");
+  const integ = integrationsFromEnv({ GOOGLE_CALENDARS: "x|X", GOOGLE_SERVICE_ACCOUNT_JSON: "[not json" });
+  assert.equal(integ.calendar, null);
+});

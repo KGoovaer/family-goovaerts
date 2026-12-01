@@ -5,7 +5,7 @@
 // GOOGLE_CALENDARS             "calendarId|Label|#color;calendarId2|Label2|#color2"  (first one receives new events)
 
 import { createSign } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { addDays, TZ } from "../dates.ts";
 
 export type CalendarDef = { id: string; label: string; color: string };
@@ -27,13 +27,23 @@ export function parseCalendars(v: string | undefined): CalendarDef[] {
     });
 }
 
-function loadServiceAccount(env: NodeJS.ProcessEnv): ServiceAccount | null {
+/** Key as JSON, base64-encoded JSON (survives `helm --set`), or a file path. Errors never echo the value. */
+export function loadServiceAccount(env: NodeJS.ProcessEnv): ServiceAccount | null {
   const raw = env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim();
   if (!raw) return null;
-  const json = raw.startsWith("{") ? raw : readFileSync(raw, "utf8");
-  const sa = JSON.parse(json);
+  let json: string;
+  if (raw.startsWith("{")) json = raw;
+  else if (/^[A-Za-z0-9+/=\s]+$/.test(raw) && Buffer.from(raw, "base64").toString("utf8").trimStart().startsWith("{")) json = Buffer.from(raw, "base64").toString("utf8");
+  else if (raw.length < 500 && !raw.includes("\n") && existsSync(raw)) json = readFileSync(raw, "utf8");
+  else throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON is not JSON, base64 JSON or a file path");
+  let sa: Partial<ServiceAccount>;
+  try {
+    sa = JSON.parse(json);
+  } catch {
+    throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON is not valid JSON");
+  }
   if (!sa.client_email || !sa.private_key) throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON lacks client_email/private_key");
-  return sa;
+  return sa as ServiceAccount;
 }
 
 const b64url = (v: string | Buffer) => Buffer.from(v).toString("base64url");

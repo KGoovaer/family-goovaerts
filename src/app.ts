@@ -31,14 +31,24 @@ export type Integrations = {
   weather: { haEntity: string | null; lat: string | null; lon: string | null };
 };
 
+/** A broken integration config disables that integration (logged without values); it never stops the board. */
+function attempt<T>(name: string, make: () => T | null): T | null {
+  try {
+    return make();
+  } catch (err) {
+    console.error(`${name} disabled: ${(err as Error).message}`);
+    return null;
+  }
+}
+
 export function integrationsFromEnv(env = process.env): Integrations {
-  const calendar = new GoogleCalendar(env);
+  const calendar = attempt("google calendar", () => new GoogleCalendar(env));
   return {
-    calendar: calendar.enabled ? calendar : null,
-    ha: HomeAssistant.fromEnv(env),
-    immich: Immich.fromEnv(env),
-    food: FoodPlanner.fromEnv(env),
-    recycle: Recycle.fromEnv(env),
+    calendar: calendar?.enabled ? calendar : null,
+    ha: attempt("home assistant", () => HomeAssistant.fromEnv(env)),
+    immich: attempt("immich", () => Immich.fromEnv(env)),
+    food: attempt("food planner", () => FoodPlanner.fromEnv(env)),
+    recycle: attempt("recycle", () => Recycle.fromEnv(env)),
     weather: { haEntity: env.HA_WEATHER_ENTITY || null, lat: env.WEATHER_LAT || null, lon: env.WEATHER_LON || null },
   };
 }

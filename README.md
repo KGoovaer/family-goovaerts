@@ -51,7 +51,7 @@ All integrations are optional; unconfigured ones show demo data (`DEMO_MODE=off`
 | `PORT`, `DATA_DIR`, `TZ` | `8080`, `/data`, `Europe/Brussels` |
 | `PARENT_PIN` | initial parent PIN (change later in the app) |
 | `AGENT_TOKEN` | bearer token for Hermes / scripts, grants parent rights |
-| `GOOGLE_SERVICE_ACCOUNT_JSON` | service account key (JSON or file path) |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | service account key: JSON, base64 JSON (use this through `helm --set`) or file path |
 | `GOOGLE_CALENDARS` | `calendarId\|Label\|#color;…` — first one receives new events |
 | `HA_URL`, `HA_TOKEN` | Home Assistant + long-lived token |
 | `HA_ENTITIES` | `light.keuken=Keuken,scene.film=Filmavond,…` shown under Huis; unset = all lights, scenes, covers (max 24) |

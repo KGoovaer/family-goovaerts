@@ -72,7 +72,7 @@ test("HA entity list with optional labels; junk dropped", () => {
   ]);
 });
 
-test("HA without HA_ENTITIES lists lights/scenes/covers and only toggles those", async () => {
+test("HA without HA_ENTITIES lists lights/scenes (no doors, no covers) and only toggles those", async () => {
   const { HomeAssistant } = await import("../src/integrations/home-assistant.ts");
   const ha = new HomeAssistant("http://ha", "t", undefined);
   const states = [
@@ -83,6 +83,8 @@ test("HA without HA_ENTITIES lists lights/scenes/covers and only toggles those",
     { entity_id: "weather.home", state: "rainy", attributes: {} },
     { entity_id: "cover.garagedoor_controller", state: "closed", attributes: { friendly_name: "Garagedoor controller" } },
     { entity_id: "cover.x", state: "closed", attributes: { device_class: "gate" } },
+    { entity_id: "light.relay_1", state: "off", attributes: { friendly_name: "Garagedoor controller" } },
+    { entity_id: "cover.sunroof", state: "closed", attributes: {} },
   ];
   const posted: string[] = [];
   const orig = globalThis.fetch;

@@ -10,11 +10,10 @@ const TOGGLE: Record<string, [string, string]> = {
   scene: ["scene", "turn_on"], script: ["script", "turn_on"], cover: ["cover", "toggle"], media_player: ["media_player", "media_play_pause"],
 };
 
-const AUTO_DOMAINS = ["light", "scene", "cover"];
+const AUTO_DOMAINS = ["light", "scene"];
 
-/** Garage doors, gates and doors never go on the kids' wall unless listed explicitly in HA_ENTITIES. */
+/** Garage doors, gates and doors (often relays exposed as lights) never go on the kids' wall unless listed in HA_ENTITIES. */
 function isAccessCover(s: HaState): boolean {
-  if (!s.entity_id.startsWith("cover.")) return false;
   return ["garage", "gate", "door"].includes(s.attributes.device_class) || /garage|poort|gate|deur|door/i.test(`${s.entity_id} ${s.attributes.friendly_name ?? ""}`);
 }
 
@@ -65,7 +64,7 @@ export class HomeAssistant {
     return states.find((s) => s.entity_id.startsWith("weather."))?.entity_id ?? null;
   }
 
-  /** Without HA_ENTITIES: every light, scene and cover (max 24), lights first. */
+  /** Without HA_ENTITIES: lights and scenes (max 24), lights first. Covers only when listed explicitly. */
   private wallList(states: HaState[]): { id: string; label: string | null }[] {
     if (this.entities.length) return this.entities;
     return states

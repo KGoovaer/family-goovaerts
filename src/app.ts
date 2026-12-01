@@ -1,0 +1,385 @@
+// Routes. The wall (kitchen tablet) is login-free: kids tick chores, request rewards, draw notes, start
+// timers. Parent actions (admin CRUD, approvals, point corrections, adding calendar events) need the parent
+// PIN (x-parent-pin) or the agent token (Authorization: Bearer AGENT_TOKEN, for Hermes).
+// Integrations that aren't configured serve demo data (flagged `demo: true`) unless DEMO_MODE=off.
+
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { readFile, stat } from "node:fs/promises";
+import { extname, join, normalize } from "node:path";
+import { timingSafeEqual } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { HttpError, Router, id, readJson, send, str } from "./http.ts";
+import { Store, isTable } from "./db.ts";
+import { countdowns, currentPart, peopleToday } from "./board.ts";
+import { TtlCache } from "./cache.ts";
+import { isDate, today, TZ } from "./dates.ts";
+import { GoogleCalendar, demoEvents } from "./integrations/google-calendar.ts";
+import { HomeAssistant, demoDevices } from "./integrations/home-assistant.ts";
+import { Immich, isAssetId } from "./integrations/immich.ts";
+import { FoodPlanner, demoMeals } from "./integrations/food-planner.ts";
+import { Recycle, demoPickups } from "./integrations/recycle.ts";
+import { demoWeather, haWeather, openMeteo } from "./integrations/weather.ts";
+
+const WEB_DIR = fileURLToPath(new URL("../web/", import.meta.url));
+
+export type Integrations = {
+  calendar: GoogleCalendar | null;
+  ha: HomeAssistant | null;
+  immich: Immich | null;
+  food: FoodPlanner | null;
+  recycle: Recycle | null;
+  weather: { haEntity: string | null; lat: string | null; lon: string | null };
+};
+
+export function integrationsFromEnv(env = process.env): Integrations {
+  const calendar = new GoogleCalendar(env);
+  return {
+    calendar: calendar.enabled ? calendar : null,
+    ha: HomeAssistant.fromEnv(env),
+    immich: Immich.fromEnv(env),
+    food: FoodPlanner.fromEnv(env),
+    recycle: Recycle.fromEnv(env),
+    weather: { haEntity: env.HA_WEATHER_ENTITY || null, lat: env.WEATHER_LAT || null, lon: env.WEATHER_LON || null },
+  };
+}
+
+export function createApp(store: Store, integ: Integrations, env = process.env) {
+  const demo = env.DEMO_MODE !== "off";
+  const cache = new TtlCache();
+  const r = new Router();
+
+  // --- auth ---
+
+  const failures: number[] = [];
+  const parentPin = () => store.setting("parentPin") ?? env.PARENT_PIN ?? "0000";
+  const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+  function requireParent(req: IncomingMessage): void {
+    const auth = req.headers.authorization ?? "";
+    if (env.AGENT_TOKEN && auth.startsWith("Bearer ") && same(auth.slice(7), env.AGENT_TOKEN)) return;
+    const cutoff = Date.now() - 5 * 60_000;
+    while (failures.length && failures[0] < cutoff) failures.shift();
+    if (failures.length >= 5) throw new HttpError(429, "Te veel foute pogingen, wacht even");
+    const pin = String(req.headers["x-parent-pin"] ?? "");
+    if (pin && same(pin, parentPin())) return;
+    failures.push(Date.now());
+    throw new HttpError(401, "Ouder-PIN vereist");
+  }
+
+  /** Cached upstream call; unconfigured → demo data (or null with DEMO_MODE=off). */
+  async function upstream<T>(key: string, ttl: number, load: (() => Promise<T>) | null, demoData: () => T) {
+    if (!load) return demo ? { demo: true, data: demoData() } : { demo: false, data: null };
+    try {
+      return { demo: false, data: await cache.get(key, ttl, load) };
+    } catch (err) {
+      console.warn(`${key}: ${(err as Error).message}`);
+      return { demo: false, data: null, error: (err as Error).message };
+    }
+  }
+
+  // --- wall: local data ---
+
+  r.on("GET", "/api/status", async (_req, res) => {
+    send(res, 200, {
+      today: today(), tz: TZ, demo,
+      integrations: {
+        calendar: Boolean(integ.calendar), homeAssistant: Boolean(integ.ha), immich: Boolean(integ.immich), foodPlanner: Boolean(integ.food), recycle: Boolean(integ.recycle),
+        weather: integ.ha && integ.weather.haEntity ? "home-assistant" : integ.weather.lat ? "open-meteo" : "none",
+      },
+      calendars: integ.calendar?.calendars.map((c) => ({ label: c.label, color: c.color })) ?? [],
+      pinIsDefault: parentPin() === "0000",
+    });
+  });
+
+  r.on("GET", "/api/board", async (_req, res, _p, url) => {
+    const date = isDate(url.searchParams.get("date")) ? url.searchParams.get("date")! : today();
+    const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "numeric", hourCycle: "h23" }).format(new Date()));
+    send(res, 200, {
+      date,
+      part: currentPart(hour),
+      ...peopleToday(store, date),
+      countdowns: countdowns(store, date),
+      notes: store.notes(),
+      timers: store.timers(),
+      brief: store.brief(),
+      pendingRewards: store.redemptions("pending").length,
+      now: Date.now(),
+    });
+  });
+
+  r.on("POST", "/api/chores/:id/done", async (req, res, [cid]) => {
+    const body = await readJson(req);
+    store.completeChore(id(cid), Number(body.memberId), isDate(body.date) ? body.date : today());
+    send(res, 200, { ok: true });
+  });
+
+  r.on("DELETE", "/api/chores/:id/done", async (_req, res, [cid], url) => {
+    const d = url.searchParams.get("date");
+    store.uncompleteChore(id(cid), isDate(d) ? d : today());
+    send(res, 200, { ok: true });
+  });
+
+  r.on("POST", "/api/routines/:id/done", async (req, res, [rid]) => {
+    const body = await readJson(req);
+    store.setRoutine(id(rid), isDate(body.date) ? body.date : today(), body.done !== false);
+    send(res, 200, { ok: true });
+  });
+
+  r.on("GET", "/api/rewards", async (_req, res) => {
+    send(res, 200, { rewards: store.list("rewards").filter((x) => x.active), pending: store.redemptions("pending"), recent: store.redemptions() });
+  });
+
+  r.on("POST", "/api/rewards/:id/request", async (req, res, [rid]) => {
+    const body = await readJson(req);
+    send(res, 201, store.requestReward(id(rid), Number(body.memberId)));
+  });
+
+  r.on("GET", "/api/members/:id/ledger", async (_req, res, [mid]) => {
+    send(res, 200, store.ledger(id(mid)));
+  });
+
+  r.on("POST", "/api/notes", async (req, res) => {
+    const body = await readJson(req);
+    const kind = body.kind === "drawing" ? "drawing" : "text";
+    const image = kind === "drawing" ? str(body.image, 4_000_000) : "";
+    if (kind === "drawing" && !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(image)) throw new HttpError(400, "Drawing must be a PNG data URL");
+    const text = str(body.text, 500);
+    if (kind === "text" && !text) throw new HttpError(400, "Empty note");
+    const color = /^#[0-9a-f]{6}$/i.test(String(body.color)) ? String(body.color) : "#fff4a8";
+    send(res, 201, store.addNote({ kind, text, image: image || null, color, author: str(body.author, 40) }));
+  });
+
+  r.on("DELETE", "/api/notes/:id", async (_req, res, [nid]) => {
+    store.removeNote(id(nid));
+    send(res, 200, { ok: true });
+  });
+
+  r.on("POST", "/api/timers", async (req, res) => {
+    const body = await readJson(req);
+    const seconds = Math.round(Number(body.seconds ?? Number(body.minutes) * 60));
+    if (!Number.isFinite(seconds) || seconds < 5 || seconds > 24 * 3600) throw new HttpError(400, "Duration out of range");
+    send(res, 201, store.addTimer(str(body.label, 40) || "Timer", seconds * 1000));
+  });
+
+  r.on("DELETE", "/api/timers/:id", async (_req, res, [tid]) => {
+    store.removeTimer(id(tid));
+    send(res, 200, { ok: true });
+  });
+
+  // --- wall: integrations ---
+
+  r.on("GET", "/api/calendar", async (_req, res, _p, url) => {
+    const from = isDate(url.searchParams.get("from")) ? url.searchParams.get("from")! : today();
+    const days = Math.min(Math.max(Number(url.searchParams.get("days")) || 7, 1), 42);
+    const cal = integ.calendar;
+    send(res, 200, await upstream(`calendar:${from}:${days}`, 5 * 60_000, cal && (() => cal.events(from, days)), () => demoEvents(from)));
+  });
+
+  r.on("GET", "/api/weather", async (_req, res) => {
+    const { ha, weather: w } = integ;
+    const load = ha && w.haEntity ? () => haWeather(ha, w.haEntity!) : w.lat && w.lon ? () => openMeteo(w.lat!, w.lon!) : null;
+    send(res, 200, await upstream("weather", 15 * 60_000, load, demoWeather));
+  });
+
+  r.on("GET", "/api/bins", async (_req, res) => {
+    const rc = integ.recycle;
+    send(res, 200, await upstream("bins", 6 * 3600_000, rc && (() => rc.pickups(21)), demoPickups));
+  });
+
+  r.on("GET", "/api/meals", async (_req, res) => {
+    const f = integ.food;
+    send(res, 200, await upstream(`meals:${today()}`, 10 * 60_000, f && (() => f.week()), demoMeals));
+  });
+
+  r.on("GET", "/api/meals/image", async (_req, res, _p, url) => {
+    if (!integ.food) throw new HttpError(404, "Not found");
+    await pipe(res, await integ.food.image(url.searchParams.get("path") ?? ""), "public, max-age=86400");
+  });
+
+  r.on("GET", "/api/photos/today", async (_req, res) => {
+    const im = integ.immich;
+    send(res, 200, await upstream(`photos:today:${today()}`, 3600_000, im && (() => im.onThisDay()), () => []));
+  });
+
+  r.on("GET", "/api/photos/random", async (_req, res) => {
+    const im = integ.immich;
+    send(res, 200, await upstream("photos:random", 10 * 60_000, im && (() => im.random(40)), () => []));
+  });
+
+  r.on("GET", "/api/photos/:id", async (_req, res, [pid]) => {
+    if (!integ.immich || !isAssetId(pid)) throw new HttpError(404, "Not found");
+    await pipe(res, await integ.immich.thumbnail(pid), "public, max-age=604800, immutable");
+  });
+
+  const demoHome = new Map(demoDevices().map((d) => [d.id, d]));
+  r.on("GET", "/api/home", async (_req, res) => {
+    const ha = integ.ha;
+    send(res, 200, await upstream("home", 3_000, ha && (() => ha.devices()), () => [...demoHome.values()]));
+  });
+
+  r.on("POST", "/api/home/toggle", async (req, res) => {
+    const entity = str((await readJson(req)).id, 100);
+    if (integ.ha) {
+      await integ.ha.toggle(entity).catch((e) => { throw new HttpError(400, (e as Error).message); });
+      cache.clear("home");
+    } else if (demoHome.has(entity)) {
+      const d = demoHome.get(entity)!;
+      if (d.domain !== "scene") d.on = !d.on;
+    }
+    send(res, 200, { ok: true });
+  });
+
+  // --- Hermes / agents: one snapshot of the day ---
+
+  r.on("GET", "/api/summary", async (_req, res) => {
+    const date = today();
+    const [calendar, weather, bins, meals] = await Promise.all([
+      upstream(`calendar:${date}:7`, 5 * 60_000, integ.calendar && (() => integ.calendar!.events(date, 7)), () => demoEvents(date)),
+      upstream("weather", 15 * 60_000, integ.ha && integ.weather.haEntity ? () => haWeather(integ.ha!, integ.weather.haEntity!) : integ.weather.lat && integ.weather.lon ? () => openMeteo(integ.weather.lat!, integ.weather.lon!) : null, demoWeather),
+      upstream("bins", 6 * 3600_000, integ.recycle && (() => integ.recycle!.pickups(21)), demoPickups),
+      upstream(`meals:${date}`, 10 * 60_000, integ.food && (() => integ.food!.week()), demoMeals),
+    ]);
+    const { people, shared } = peopleToday(store, date);
+    send(res, 200, {
+      date, calendar, weather, bins, meals,
+      people: people.map((p) => ({
+        name: p.name, role: p.role, points: p.points,
+        choresOpen: p.chores.filter((c) => !c.done).map((c) => c.title),
+        routinesOpen: p.routines.filter((x) => !x.done).map((x) => `${x.part}: ${x.title}`),
+      })),
+      sharedChoresOpen: shared.filter((c) => !c.done).map((c) => c.title),
+      countdowns: countdowns(store, date, 30),
+      notes: store.notes().filter((n) => n.kind === "text").map((n) => ({ text: n.text, author: n.author, at: n.at })),
+      pendingRewards: store.redemptions("pending"),
+    });
+  });
+
+  // --- parent ---
+
+  r.on("POST", "/api/auth/check", async (req, res) => {
+    requireParent(req);
+    send(res, 200, { ok: true });
+  });
+
+  r.on("PUT", "/api/auth/pin", async (req, res) => {
+    requireParent(req);
+    const pin = str((await readJson(req)).pin, 12);
+    if (!/^\d{4,12}$/.test(pin)) throw new HttpError(400, "PIN: 4 tot 12 cijfers");
+    store.setSetting("parentPin", pin);
+    send(res, 200, { ok: true });
+  });
+
+  r.on("POST", "/api/calendar/events", async (req, res) => {
+    requireParent(req);
+    if (!integ.calendar) throw new HttpError(400, "Google Calendar is niet gekoppeld");
+    const body = await readJson(req);
+    const title = str(body.title, 200);
+    if (!title || !isDate(body.date)) throw new HttpError(400, "title and date (YYYY-MM-DD) required");
+    const time = /^\d{2}:\d{2}$/.test(String(body.time ?? "")) ? String(body.time) : null;
+    const ev = await integ.calendar.addEvent({ title, date: body.date, time, durationMin: Number(body.durationMin) || 60, calendar: str(body.calendar, 200) || undefined });
+    cache.clear("calendar:");
+    send(res, 201, ev);
+  });
+
+  r.on("POST", "/api/redemptions/:id/:decision", async (req, res, [rid, decision]) => {
+    requireParent(req);
+    if (decision !== "approve" && decision !== "reject") throw new HttpError(404, "Not found");
+    send(res, 200, store.decideReward(id(rid), decision === "approve"));
+  });
+
+  r.on("POST", "/api/members/:id/points", async (req, res, [mid]) => {
+    requireParent(req);
+    const body = await readJson(req);
+    const delta = Math.round(Number(body.delta));
+    if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 10_000) throw new HttpError(400, "delta must be a non-zero number");
+    store.adjustPoints(id(mid), delta, str(body.reason, 100));
+    send(res, 200, { ok: true });
+  });
+
+  r.on("POST", "/api/brief", async (req, res) => {
+    requireParent(req);
+    const body = await readJson(req);
+    const text = str(body.text, 2000);
+    if (!text) throw new HttpError(400, "Empty brief");
+    store.setBrief(text, str(body.source, 40) || "hermes");
+    send(res, 201, store.brief());
+  });
+
+  r.on("GET", "/api/admin/:table", async (req, res, [table]) => {
+    requireParent(req);
+    if (!isTable(table)) throw new HttpError(404, "Unknown table");
+    send(res, 200, store.list(table));
+  });
+
+  r.on("POST", "/api/admin/:table", async (req, res, [table]) => {
+    requireParent(req);
+    if (!isTable(table)) throw new HttpError(404, "Unknown table");
+    send(res, 201, store.create(table, await readJson(req)));
+  });
+
+  r.on("PUT", "/api/admin/:table/:id", async (req, res, [table, rid]) => {
+    requireParent(req);
+    if (!isTable(table)) throw new HttpError(404, "Unknown table");
+    send(res, 200, store.update(table, id(rid), await readJson(req)));
+  });
+
+  r.on("DELETE", "/api/admin/:table/:id", async (req, res, [table, rid]) => {
+    requireParent(req);
+    if (!isTable(table)) throw new HttpError(404, "Unknown table");
+    store.remove(table, id(rid));
+    send(res, 200, { ok: true });
+  });
+
+  // --- static ---
+
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const method = req.method ?? "GET";
+    if (url.pathname.startsWith("/api/")) {
+      const m = r.match(method, url.pathname);
+      if (!m) throw new HttpError(404, "Not found");
+      return m.handler(req, res, m.params, url);
+    }
+    if (method !== "GET" && method !== "HEAD") throw new HttpError(405, "Method not allowed");
+    const rel = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
+    if (await serveFile(res, rel)) return;
+    if (!extname(rel) && (await serveFile(res, "index.html"))) return;
+    throw new HttpError(404, "Not found");
+  }
+
+  return (req: IncomingMessage, res: ServerResponse) => {
+    handle(req, res).catch((err: unknown) => {
+      const status = err instanceof HttpError ? err.status : 500;
+      if (status >= 500) console.error(`${req.method} ${req.url}:`, err);
+      if (!res.headersSent) send(res, status, { error: status === 500 ? "Internal server error" : (err as Error).message });
+      else res.end();
+    });
+  };
+}
+
+async function pipe(res: ServerResponse, upstream: Response, cache: string): Promise<void> {
+  if (!upstream.ok || !upstream.body) throw new HttpError(upstream.status === 404 ? 404 : 502, "Image unavailable");
+  res.writeHead(200, { "Content-Type": upstream.headers.get("content-type") ?? "image/jpeg", "Cache-Control": cache });
+  res.end(Buffer.from(await upstream.arrayBuffer()));
+}
+
+const CONTENT_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+  ".json": "application/json", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png",
+  ".mp3": "audio/mpeg", ".wav": "audio/wav",
+};
+
+async function serveFile(res: ServerResponse, rel: string): Promise<boolean> {
+  const path = normalize(join(WEB_DIR, rel));
+  if (!path.startsWith(WEB_DIR)) return false;
+  try {
+    const info = await stat(path);
+    if (!info.isFile()) return false;
+    const data = await readFile(path);
+    res.writeHead(200, { "Content-Type": CONTENT_TYPES[extname(path)] ?? "application/octet-stream", "Cache-Control": /\.(png|svg)$/.test(rel) ? "public, max-age=86400" : "no-cache", "Content-Length": data.length });
+    res.end(data);
+    return true;
+  } catch {
+    return false;
+  }
+}

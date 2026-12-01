@@ -1,0 +1,79 @@
+# Family dashboard
+
+Kitchen wall board for the family, running on an old Galaxy Tab in landscape. Inspired by
+[theNetworkChuck/the-burrow](https://github.com/theNetworkChuck/the-burrow), built from scratch on the
+food-planner stack.
+
+- **Agenda**: today + the coming week from Google Calendar (per-person colours), birthdays and countdowns
+- **Kids**: morning/evening routines and chores as big tap tiles, progress ring, ⭐ points,
+  shared chores ("wie helpt?"), reward shop with parent approval
+- **Dinner**: tonight's meal and the open shopping list from [food-planner](https://github.com/KGoovaer/food-planner)
+- **Weather** (Home Assistant or Open-Meteo) and **bin pickups** (Recycle!)
+- **Notes**: finger-drawn or typed sticky notes; **timers** with a full-screen alarm
+- **Huis**: Home Assistant lights/scenes/covers; **photos**: Immich "on this day" + screensaver slideshow
+- **Hermes**: writes a daily brief shown in the header and can add events, chores, countdowns ([docs/hermes.md](docs/hermes.md))
+- Idle → photo screensaver; 22:00–06:30 → dimmed clock
+
+Parents manage everything on the wall under **Ouders** (PIN).
+
+## Stack
+
+Node 22 with native TypeScript, `node:sqlite`, no runtime dependencies; frontend is plain ES modules.
+
+```
+src/server.ts     entry
+src/app.ts        routes (wall, parent, agent)
+src/db.ts         SQLite store, points ledger
+src/board.ts      what's due today, birthdays
+src/integrations/ google-calendar, home-assistant, immich, food-planner, recycle, weather
+web/              wall UI
+```
+
+## Running
+
+```bash
+npm install
+cp .env.example .env      # optional
+npm run dev               # http://localhost:8080, data in ./data
+npm test && npm run typecheck
+```
+
+First boot seeds placeholder people (Papa, Mama, Kind 1, Kind 2) with sample chores, routines and rewards.
+To seed your real family, put a `family.json` (see `family.example.json`) in `DATA_DIR` before first boot,
+or just edit people under **Ouders → Gezin**. Default parent PIN: `PARENT_PIN` env, else `0000` — change it.
+
+## Configuration
+
+All integrations are optional; unconfigured ones show demo data (`DEMO_MODE=off` hides it).
+
+| Variable | |
+|---|---|
+| `PORT`, `DATA_DIR`, `TZ` | `8080`, `/data`, `Europe/Brussels` |
+| `PARENT_PIN` | initial parent PIN (change later in the app) |
+| `AGENT_TOKEN` | bearer token for Hermes / scripts, grants parent rights |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | service account key (JSON or file path) |
+| `GOOGLE_CALENDARS` | `calendarId\|Label\|#color;…` — first one receives new events |
+| `HA_URL`, `HA_TOKEN` | Home Assistant + long-lived token |
+| `HA_ENTITIES` | `light.keuken=Keuken,scene.film=Filmavond,…` shown under Huis |
+| `HA_WEATHER_ENTITY` | e.g. `weather.forecast_home`; else `WEATHER_LAT`/`WEATHER_LON` via Open-Meteo |
+| `RECYCLE_POSTCODE`, `RECYCLE_STREET`, `RECYCLE_HOUSENUMBER` | bin calendar |
+| `FOOD_PLANNER_URL` | food-planner base URL (cluster-internal is fine; images are proxied) |
+| `IMMICH_URL`, `IMMICH_API_KEY`, `IMMICH_ALBUM_ID` | photos; album limits the screensaver |
+
+### Google Calendar
+
+1. Google Cloud console → new project → enable *Google Calendar API* → *Service account* → create JSON key.
+2. In Google Calendar, share each family calendar with the service account e-mail:
+   *See all event details* (read) or *Make changes to events* (to add from the wall / Hermes).
+3. `GOOGLE_CALENDARS` lists the calendar IDs (Settings → calendar → *Calendar ID*; your own is your Gmail address).
+
+### Immich
+
+API key with `asset.read`, `asset.view`, `memory.read` (and `album.read` with `IMMICH_ALBUM_ID`).
+
+## Deployment
+
+Pushing to `main` runs tests and publishes `ghcr.io/kgoovaer/family-goovaerts:latest`. Deployed by the homelab repo
+with ArgoCD (like food-planner). Tablet setup: [docs/tablet.md](docs/tablet.md).
+
+No login on the wall: keep it on the internal gateway / LAN only.

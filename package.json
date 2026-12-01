@@ -1,0 +1,18 @@
+{
+  "name": "family-goovaerts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Family wall dashboard for the kitchen tablet: agenda, chores & rewards, routines, meals, photos, weather, bins, notes, timers, smart home",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.ts",
+    "dev": "DATA_DIR=./data node --disable-warning=ExperimentalWarning --env-file-if-exists=.env --watch src/server.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": { "node": ">=22.18" },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "members": [
+    { "name": "Papa", "role": "parent", "color": "#3d6fb6", "emoji": "🧔" },
+    { "name": "Mama", "role": "parent", "color": "#c8507a", "emoji": "👩" },
+    { "name": "Kind 1", "role": "child", "color": "#e8892b", "emoji": "🦊", "birthday": "2018-05-14" },
+    { "name": "Kind 2", "role": "child", "color": "#3f9a5b", "emoji": "🐢", "birthday": "2021-09-02" }
+  ]
+}

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#f6f1e7">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Gezin</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="app">
+    <header class="top">
+      <div class="clock"><div id="time" class="time">--:--</div><div id="date" class="date"></div></div>
+      <div id="brief" class="brief"></div>
+      <div id="bins" class="bins"></div>
+      <div id="weather" class="weather"></div>
+    </header>
+
+    <main class="board">
+      <section class="col agenda">
+        <h2>Agenda <span id="cal-demo" class="demo-tag" hidden>demo</span></h2>
+        <div id="agenda" class="scroll"></div>
+        <div id="countdowns" class="countdowns"></div>
+      </section>
+
+      <section class="col people">
+        <div id="kids" class="kids"></div>
+        <div id="shared" class="shared"></div>
+      </section>
+
+      <section class="col side">
+        <div id="dinner" class="card dinner"></div>
+        <div id="memory" class="card memory" hidden></div>
+        <div class="card notes-card">
+          <div class="card-head"><h2>Notities</h2><button class="chip" data-action="open" data-view="notes">＋ Nieuw</button></div>
+          <div id="notes" class="notes"></div>
+        </div>
+        <div id="timers" class="timers"></div>
+      </section>
+    </main>
+
+    <nav class="dock">
+      <button data-action="home" class="active"><span>🏠</span>Thuis</button>
+      <button data-action="open" data-view="week"><span>📅</span>Week</button>
+      <button data-action="open" data-view="notes"><span>✏️</span>Notities</button>
+      <button data-action="open" data-view="timers"><span>⏲️</span>Timers</button>
+      <button data-action="open" data-view="house"><span>💡</span>Huis</button>
+      <button data-action="open" data-view="photos"><span>🖼️</span>Foto's</button>
+      <button data-action="open" data-view="rewards"><span>🎁</span>Beloningen<b id="pending-badge" class="badge" hidden></b></button>
+      <button data-action="open" data-view="admin"><span>⚙️</span>Ouders</button>
+    </nav>
+  </div>
+
+  <div id="overlay" class="overlay" hidden>
+    <div class="sheet">
+      <header class="sheet-head"><h2 id="sheet-title"></h2><button class="close" data-action="close" aria-label="Sluiten">✕</button></header>
+      <div id="sheet-body" class="sheet-body"></div>
+    </div>
+  </div>
+
+  <div id="alarm" class="alarm" hidden></div>
+  <div id="saver" class="saver" hidden><img id="saver-a" alt=""><img id="saver-b" alt=""><div class="saver-info"><div id="saver-time" class="time"></div><div id="saver-next"></div></div></div>
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

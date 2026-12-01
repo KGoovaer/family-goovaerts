@@ -1,0 +1,38 @@
+# Hermes integration
+
+Hermes runs on Proxmox and talks to the dashboard over HTTP. The dashboard stays dumb and local;
+Hermes adds the AI: a morning brief on the wall and chat/voice edits ("zet zaterdag zwemles om 10u in de agenda").
+
+Auth: `Authorization: Bearer $AGENT_TOKEN` (same rights as the parent PIN). Base URL: the dashboard's internal URL.
+
+## Read
+
+`GET /api/summary` — the whole day in one JSON: calendar (7 days), weather, bins, meals, per person open
+chores/routines and points, countdowns, text notes, pending reward requests. Feed this to the model for the brief.
+
+## Write
+
+| What | Call |
+|---|---|
+| Daily brief in the header | `POST /api/brief {"text": "…", "source": "hermes"}` (max 2000 chars; keep it to ~2 lines) |
+| Calendar event | `POST /api/calendar/events {"title", "date": "YYYY-MM-DD", "time": "HH:MM"?, "durationMin"?, "calendar": "Label"?}` |
+| Note on the board | `POST /api/notes {"text", "author": "Hermes", "color": "#d6e9ff"}` |
+| Timer | `POST /api/timers {"label", "minutes"}` |
+| Bonus/correction points | `POST /api/members/:id/points {"delta", "reason"}` |
+| Chores, routines, rewards, countdowns, members | `GET/POST /api/admin/:table`, `PUT/DELETE /api/admin/:table/:id` |
+| Approve/reject reward | `POST /api/redemptions/:id/approve` / `reject` |
+| Lights/scenes | `POST /api/home/toggle {"id": "light.keuken"}` (only entities in `HA_ENTITIES`) |
+
+Member IDs: `GET /api/board` → `people[].id`.
+
+## Morning brief
+
+Schedule in Hermes (cron, e.g. 06:30 weekdays, 08:00 weekends):
+
+1. `GET /api/summary`
+2. Prompt: write a warm 1–2 sentence Dutch greeting for the family covering today's appointments,
+   what to bring (gym bag, swimming gear), weather/clothing, bins to put out tonight, dinner. Kid-readable.
+3. `POST /api/brief`
+
+A ready-made skill is in [`hermes-skill/SKILL.md`](hermes-skill/SKILL.md): copy it to `~/.hermes/skills/family-dashboard/`
+on the Hermes host and set `FAMILY_DASHBOARD_URL` and `FAMILY_DASHBOARD_TOKEN` in its environment.

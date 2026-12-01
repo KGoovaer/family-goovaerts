@@ -1,0 +1,755 @@
+// Wall board. Plain ES module, no build step. Polls the API; overlays for week, notes, timers, house,
+// photos, rewards, per-person detail and the PIN-protected parent admin. Idle → photo screensaver,
+// at night → dimmed clock.
+
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const LOCALE = "nl-BE";
+
+const IDLE_MS = 5 * 60_000;
+const NIGHT = { from: 22, to: 6.5 }; // hours
+
+const state = {
+  status: null, board: null, calendar: null, weather: null, bins: null, meals: null, memory: [], random: [],
+  view: null, viewArg: null, pin: sessionStorage.getItem("pin") || "", adminTab: "members", adminEdit: null,
+};
+
+// ---------- api ----------
+
+async function api(method, path, body, parent = false) {
+  const headers = { "Content-Type": "application/json" };
+  if (parent && state.pin) headers["x-parent-pin"] = state.pin;
+  const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+  if (!res.ok) {
+    if (res.status === 401 && parent) { state.pin = ""; sessionStorage.removeItem("pin"); }
+    throw new Error(data?.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+const get = (p) => api("GET", p);
+
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => (t.hidden = true), 2500);
+}
+
+async function safe(fn) {
+  try { return await fn(); } catch (e) { toast(e.message); }
+}
+
+// ---------- dates ----------
+
+const pad = (n) => String(n).padStart(2, "0");
+const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const addDays = (date, n) => { const d = new Date(date + "T12:00:00"); d.setDate(d.getDate() + n); return localDate(d); };
+const dayName = (date, opts = { weekday: "long", day: "numeric", month: "long" }) => new Date(date + "T12:00:00").toLocaleDateString(LOCALE, opts);
+const timeOf = (iso) => new Date(iso).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+function relDay(date) {
+  const d = Math.round((Date.parse(date + "T12:00:00") - Date.parse(localDate() + "T12:00:00")) / 86400000);
+  return d === 0 ? "Vandaag" : d === 1 ? "Morgen" : d === 2 ? "Overmorgen" : dayName(date, { weekday: "long" });
+}
+
+/** Days an event covers (all-day end is exclusive). */
+function eventDays(ev) {
+  if (!ev.allDay) return [localDate(new Date(ev.start))];
+  const out = [];
+  for (let d = ev.start; d < ev.end && out.length < 40; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+// ---------- header ----------
+
+function renderClock() {
+  const now = new Date();
+  const hm = now.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+  $("#time").textContent = hm;
+  $("#saver-time").textContent = hm;
+  $("#date").textContent = now.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" });
+}
+
+const WEATHER_ICON = {
+  "clear-night": "🌙", cloudy: "☁️", exceptional: "⚠️", fog: "🌫️", hail: "🌨️", lightning: "🌩️", "lightning-rainy": "⛈️",
+  partlycloudy: "⛅", pouring: "🌧️", rainy: "🌦️", snowy: "❄️", "snowy-rainy": "🌨️", sunny: "☀️", windy: "💨", "windy-variant": "💨",
+};
+
+function renderWeather() {
+  const w = state.weather?.data;
+  if (!w) return ($("#weather").innerHTML = "");
+  const days = w.days.slice(1, 5).map((d) => `
+    <div class="w-day">${esc(dayName(d.date, { weekday: "short" }))}<b>${WEATHER_ICON[d.condition] ?? "🌡️"}</b>
+      <em>${d.max != null ? Math.round(d.max) + "°" : ""}</em> ${d.min != null ? Math.round(d.min) + "°" : ""}</div>`).join("");
+  $("#weather").innerHTML = `<div class="w-now"><span>${WEATHER_ICON[w.now.condition] ?? "🌡️"}</span>${w.now.temp != null ? Math.round(w.now.temp) + "°" : ""}</div>${days}`;
+}
+
+function renderBins() {
+  const list = state.bins?.data ?? [];
+  const today = localDate();
+  const upcoming = list.filter((p) => p.date >= today);
+  if (!upcoming.length) return ($("#bins").innerHTML = "");
+  const first = upcoming[0].date;
+  const next = upcoming.filter((p) => p.date === first);
+  const soon = first <= addDays(today, 1);
+  $("#bins").innerHTML = `<div class="bin ${soon ? "soon" : ""}">🗑️ ${esc(relDay(first))}: ${next.map((p) => `<i style="background:${esc(p.color)}"></i>${esc(p.name)}`).join(" ")}</div>`;
+}
+
+function renderBrief() {
+  $("#brief").textContent = state.board?.brief?.text ?? "";
+}
+
+// ---------- agenda ----------
+
+function renderAgenda() {
+  const events = state.calendar?.data ?? [];
+  $("#cal-demo").hidden = !state.calendar?.demo;
+  const today = localDate();
+  const now = Date.now();
+  let html = "";
+  for (let i = 0; i < 7; i++) {
+    const date = addDays(today, i);
+    const evs = events.filter((e) => eventDays(e).includes(date));
+    if (i > 0 && !evs.length) continue;
+    html += `<div class="day"><div class="day-head ${i === 0 ? "today" : ""}">${esc(i < 2 ? relDay(date) : dayName(date))}</div>`;
+    html += evs.length ? evs.map((e) => eventHtml(e, now)).join("") : `<div class="empty">Niets gepland 🎈</div>`;
+    html += `</div>`;
+  }
+  if (state.calendar?.error) html += `<div class="empty">⚠️ Agenda niet bereikbaar</div>`;
+  $("#agenda").innerHTML = html;
+
+  const cds = (state.board?.countdowns ?? []).slice(0, 4);
+  $("#countdowns").innerHTML = cds.map((c) => `<div class="cd">${esc(c.emoji)} ${esc(c.title)} · <b>${c.days === 0 ? "vandaag!" : c.days === 1 ? "morgen" : `nog ${c.days} dagen`}</b></div>`).join("");
+}
+
+function eventHtml(e, now) {
+  const past = !e.allDay && Date.parse(e.end) < now;
+  return `<div class="ev ${past ? "past" : ""}" style="--c:${esc(e.color)}"><div class="t">${e.allDay ? "hele dag" : esc(timeOf(e.start))}</div>
+    <div class="n">${esc(e.title)}<small>${esc(e.calendar)}${e.location ? " · " + esc(e.location) : ""}</small></div></div>`;
+}
+
+// ---------- people ----------
+
+function ring(p, color) {
+  const pct = p.total ? p.done / p.total : 0;
+  const c = 2 * Math.PI * 28;
+  return `<svg class="ring" viewBox="0 0 60 60"><circle cx="30" cy="30" r="28" stroke="#eee5d3"/><circle cx="30" cy="30" r="28" stroke="${esc(color)}"
+    stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct)}" transform="rotate(-90 30 30)" stroke-linecap="round"/></svg>`;
+}
+
+const itemHtml = (kind, it, memberId) => `
+  <button class="item ${it.done ? "done" : ""}" data-action="${kind}" data-id="${it.id}" data-member="${memberId ?? ""}" data-done="${it.done ? 1 : 0}">
+    <span class="check"></span><span class="e">${esc(it.emoji)}</span>${esc(it.title)}${it.points ? `<span class="p">+${it.points}⭐</span>` : ""}</button>`;
+
+function renderPeople() {
+  const b = state.board;
+  if (!b) return;
+  const kids = b.people.filter((p) => p.role === "child");
+  const parents = b.people.filter((p) => p.role === "parent" && (p.chores.length || p.routines.length));
+  const shown = [...kids, ...parents];
+  $("#kids").style.setProperty("--n", Math.max(1, Math.min(shown.length, 3)));
+  $("#kids").innerHTML = shown.map((p) => {
+    const routines = p.routines.filter((r) => r.part === b.part);
+    const items = [...routines.map((r) => itemHtml("routine", r, p.id)), ...p.chores.map((c) => itemHtml("chore", c, p.id))];
+    return `<div class="kid" style="--c:${esc(p.color)}">
+      <button class="kid-head" data-action="person" data-id="${p.id}">
+        <div class="avatar">${esc(p.emoji)}${ring(p.progress, p.color)}</div>
+        <div class="kid-name">${esc(p.name)}</div><div class="pts">${p.points}⭐</div>
+      </button>
+      ${routines.length ? `<div class="part">${b.part === "morning" ? "☀️ Ochtend" : "🌙 Avond"}</div>` : ""}
+      <div class="items">${items.join("") || `<div class="empty">Alles klaar! 🎉</div>`}</div>
+    </div>`;
+  }).join("");
+
+  const shared = b.shared;
+  $("#shared").innerHTML = shared.length ? `<h2>Wie helpt?</h2><div class="items">${shared.map((c) => {
+    const by = c.doneBy && b.people.find((p) => p.id === c.doneBy);
+    return `<button class="item ${c.done ? "done" : ""}" data-action="shared" data-id="${c.id}" data-done="${c.done ? 1 : 0}">
+      <span class="check"></span><span class="e">${esc(c.emoji)}</span>${esc(c.title)}<span class="p">${by ? esc(by.emoji + " " + by.name) : `+${c.points}⭐`}</span></button>`;
+  }).join("")}</div>` : "";
+
+  const pending = b.pendingRewards;
+  $("#pending-badge").hidden = !pending;
+  $("#pending-badge").textContent = pending;
+}
+
+// ---------- side ----------
+
+function renderDinner() {
+  const m = state.meals?.data;
+  const today = localDate();
+  const tonight = m?.meals.find((x) => x.date === today);
+  const tomorrow = m?.meals.find((x) => x.date === addDays(today, 1));
+  $("#dinner").innerHTML = `
+    ${tonight?.image ? `<img src="${esc(tonight.image)}" alt="">` : `<div class="ph">🍽️</div>`}
+    <div><div class="lbl">Vanavond eten we</div><div class="ttl">${esc(tonight?.title ?? "Nog niet gepland")}</div>
+    <div class="sub">${tomorrow ? `Morgen: ${esc(tomorrow.title)}` : ""}${m?.shoppingOpen ? ` · 🛒 ${m.shoppingOpen} op de lijst` : ""}</div></div>`;
+}
+
+function renderMemory() {
+  const photo = state.memory[0];
+  $("#memory").hidden = !photo;
+  if (!photo) return;
+  const idx = Math.floor(Date.now() / 60_000) % state.memory.length;
+  const p = state.memory[idx];
+  $("#memory").innerHTML = `<img src="/api/photos/${esc(p.id)}" alt=""><span>📸 ${p.yearsAgo ? `${p.yearsAgo} jaar geleden` : "Op deze dag"}</span>`;
+}
+
+function renderNotes() {
+  const notes = (state.board?.notes ?? []).slice(0, 4);
+  $("#notes").innerHTML = notes.length ? notes.map(noteHtml).join("") : `<div class="empty">Nog geen notities</div>`;
+}
+
+const noteHtml = (n, i, _a, del = false) => `
+  <div class="note" style="--nc:${esc(n.color)};--r:${(i % 3) - 1}deg">${del ? `<button class="del" data-action="del-note" data-id="${n.id}">✕</button>` : ""}
+    ${n.kind === "drawing" ? `<img src="${esc(n.image)}" alt="">${n.text ? esc(n.text) : ""}` : esc(n.text)}
+    <small>${esc(n.author)} · ${esc(new Date(n.at).toLocaleDateString(LOCALE, { day: "numeric", month: "short" }))}</small></div>`;
+
+function fmtLeft(ms) {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return h ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
+}
+
+let clockSkew = 0;
+function renderTimers() {
+  const timers = state.board?.timers ?? [];
+  const now = Date.now() + clockSkew;
+  $("#timers").innerHTML = timers.map((t) => `
+    <div class="timer ${t.ends_at <= now ? "ring" : ""}"><span>⏲️ ${esc(t.label)}</span><b>${t.ends_at <= now ? "Klaar!" : fmtLeft(t.ends_at - now)}</b>
+    <button class="chip" data-action="del-timer" data-id="${t.id}">✕</button></div>`).join("");
+  const ringing = timers.filter((t) => t.ends_at <= now);
+  const alarm = $("#alarm");
+  if (ringing.length) {
+    if (alarm.hidden) wake();
+    alarm.hidden = false;
+    alarm.innerHTML = `<div>⏰ ${ringing.map((t) => esc(t.label)).join(", ")} is klaar!</div>
+      <button data-action="stop-alarm" data-ids="${ringing.map((t) => t.id).join(",")}">Stop</button>`;
+    beep();
+  } else alarm.hidden = true;
+}
+
+let audio;
+function beep() {
+  try {
+    audio ??= new AudioContext();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = 880;
+    g.gain.setValueAtTime(0.25, audio.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.4);
+    o.connect(g).connect(audio.destination);
+    o.start();
+    o.stop(audio.currentTime + 0.4);
+  } catch { /* no audio until first touch */ }
+}
+
+function confetti(x, y) {
+  for (let i = 0; i < 14; i++) {
+    const s = document.createElement("div");
+    s.className = "confetti";
+    s.textContent = ["⭐", "🎉", "✨", "🌟"][i % 4];
+    s.style.left = x + "px";
+    s.style.top = y + "px";
+    s.style.setProperty("--dx", `${(Math.random() - 0.5) * 260}px`);
+    s.style.setProperty("--dy", `${-80 - Math.random() * 180}px`);
+    s.style.setProperty("--rot", `${(Math.random() - 0.5) * 720}deg`);
+    document.body.append(s);
+    setTimeout(() => s.remove(), 1000);
+  }
+}
+
+function renderAll() {
+  renderBrief(); renderAgenda(); renderPeople(); renderDinner(); renderMemory(); renderNotes(); renderTimers();
+  if (state.view) renderView();
+}
+
+// ---------- overlays ----------
+
+const VIEWS = {
+  week: { title: "Deze week", render: viewWeek },
+  notes: { title: "Notities", render: viewNotes },
+  timers: { title: "Timers", render: viewTimers },
+  house: { title: "Huis", render: viewHouse },
+  photos: { title: "Foto's", render: viewPhotos },
+  rewards: { title: "Beloningen", render: viewRewards },
+  person: { title: "", render: viewPerson },
+  admin: { title: "Ouders", render: viewAdmin },
+};
+
+function open(view, arg = null) {
+  state.view = view;
+  state.viewArg = arg;
+  $("#overlay").hidden = false;
+  $("#sheet-body").dataset.static = "";
+  document.querySelectorAll(".dock button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+  renderView(true);
+  if (view === "house") pollHouse();
+}
+
+function close() {
+  state.view = null;
+  $("#overlay").hidden = true;
+  $("#sheet-body").innerHTML = "";
+  document.querySelectorAll(".dock button").forEach((b) => b.classList.toggle("active", b.dataset.action === "home"));
+}
+
+/** Overlays with live input (drawing, forms) only render on open, not on every poll. */
+function renderView(first = false) {
+  const v = VIEWS[state.view];
+  if (!v) return;
+  if (!first && ["notes", "admin", "timers"].includes(state.view) && $("#sheet-body").dataset.static) return;
+  $("#sheet-title").textContent = v.title;
+  v.render($("#sheet-body"));
+}
+
+function viewWeek(el) {
+  const events = state.calendar?.data ?? [];
+  const meals = state.meals?.data?.meals ?? [];
+  const today = localDate();
+  el.innerHTML = `<div class="week">${Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(today, i);
+    const evs = events.filter((e) => eventDays(e).includes(date));
+    const meal = meals.find((m) => m.date === date);
+    return `<div class="wd ${i === 0 ? "today" : ""}"><div class="day-head ${i === 0 ? "today" : ""}">${esc(dayName(date, { weekday: "short", day: "numeric" }))}</div>
+      ${evs.map((e) => eventHtml(e, 0)).join("") || `<div class="empty">—</div>`}
+      ${meal ? `<div class="meal">🍽️ ${esc(meal.title)}</div>` : ""}</div>`;
+  }).join("")}</div>`;
+}
+
+const NOTE_COLORS = ["#fff4a8", "#ffd6e0", "#d4f1d4", "#d6e9ff", "#ffe2c4"];
+const INK = ["#2b2a27", "#d9302b", "#2f6fc4", "#3f9a5b", "#8e44ad", "#e8892b"];
+
+function viewNotes(el) {
+  el.dataset.static = "1";
+  const people = state.board?.people ?? [];
+  el.innerHTML = `
+    <div class="draw-wrap" style="height:430px">
+      <div class="canvas-box" id="canvas-box"><canvas id="canvas"></canvas></div>
+      <div class="tools">
+        <div class="swatches">${INK.map((c, i) => `<button class="swatch ${i === 0 ? "on" : ""}" data-ink="${c}" style="background:${c}"></button>`).join("")}</div>
+        <div class="swatches">${NOTE_COLORS.map((c, i) => `<button class="swatch ${i === 0 ? "on" : ""}" data-paper="${c}" style="background:${c}"></button>`).join("")}</div>
+        <textarea id="note-text" rows="2" placeholder="…of typ een briefje"></textarea>
+        <select id="note-author" class="btn"><option value="">Van wie?</option>${people.map((p) => `<option>${esc(p.emoji + " " + p.name)}</option>`).join("")}</select>
+        <button class="btn" data-action="clear-canvas">🧽 Wissen</button>
+        <button class="btn primary" data-action="save-note">📌 Ophangen</button>
+      </div>
+    </div>
+    <div class="note-list">${(state.board?.notes ?? []).map((n, i) => noteHtml(n, i, null, true)).join("")}</div>`;
+  setupCanvas();
+}
+
+let pen = { ink: INK[0], paper: NOTE_COLORS[0], dirty: false };
+function setupCanvas() {
+  const canvas = $("#canvas");
+  const box = $("#canvas-box");
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = box.clientWidth * ratio;
+  canvas.height = box.clientHeight * ratio;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(ratio, ratio);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 5;
+  pen.dirty = false;
+  box.style.setProperty("--nc", pen.paper);
+  let last = null;
+  const pos = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  canvas.onpointerdown = (e) => { canvas.setPointerCapture(e.pointerId); last = pos(e); };
+  canvas.onpointermove = (e) => {
+    if (!last) return;
+    const p = pos(e);
+    ctx.strokeStyle = pen.ink;
+    ctx.beginPath(); ctx.moveTo(...last); ctx.lineTo(...p); ctx.stroke();
+    last = p;
+    pen.dirty = true;
+  };
+  canvas.onpointerup = canvas.onpointercancel = () => (last = null);
+}
+
+/** Drawings are saved small: downscaled onto the paper colour as PNG. */
+function canvasPng() {
+  const src = $("#canvas");
+  const out = document.createElement("canvas");
+  out.width = 480;
+  out.height = Math.round((480 * src.height) / src.width);
+  const ctx = out.getContext("2d");
+  ctx.fillStyle = pen.paper;
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.drawImage(src, 0, 0, out.width, out.height);
+  return out.toDataURL("image/png");
+}
+
+const TIMER_PRESETS = [["🥚", "Eitjes", 7], ["🍝", "Pasta", 10], ["🍕", "Pizza", 12], ["🪥", "Tanden", 2], ["📺", "Schermtijd", 30], ["🛁", "Bad", 20], ["🧹", "Opruimen", 15], ["😴", "Dutje", 45]];
+
+function viewTimers(el) {
+  el.dataset.static = "1";
+  el.innerHTML = `<div class="grid">${TIMER_PRESETS.map(([e, l, m]) => `<button class="tile" data-action="timer" data-label="${l}" data-min="${m}"><span>${e}</span>${l}<small>${m} min</small></button>`).join("")}</div>
+    <h2 class="section-title">Zelf instellen</h2>
+    <div class="grid">${[1, 3, 5, 15, 20, 25, 60].map((m) => `<button class="tile" data-action="timer" data-label="Timer" data-min="${m}"><span>⏲️</span>${m} min</button>`).join("")}</div>`;
+}
+
+let houseData = null;
+async function pollHouse() {
+  if (state.view !== "house") return;
+  houseData = await get("/api/home").catch(() => null);
+  if (state.view === "house") renderView();
+  setTimeout(pollHouse, 5000);
+}
+
+const DOMAIN_ICON = { light: "💡", switch: "🔌", scene: "🎬", script: "▶️", cover: "🪟", fan: "🌀", media_player: "🔊", input_boolean: "🔘" };
+function viewHouse(el) {
+  const devices = houseData?.data ?? [];
+  el.innerHTML = `${houseData?.demo ? `<p class="empty">Demo — koppel Home Assistant via HA_URL / HA_TOKEN / HA_ENTITIES.</p>` : ""}
+    <div class="grid">${devices.map((d) => `<button class="tile ${d.on ? "on" : ""}" data-action="toggle" data-id="${esc(d.id)}" ${d.state === "unavailable" ? "disabled" : ""}>
+      <span>${DOMAIN_ICON[d.domain] ?? "⚙️"}</span>${esc(d.name)}<small>${d.domain === "scene" || d.domain === "script" ? "starten" : d.on ? "aan" : "uit"}</small></button>`).join("") || `<div class="empty">Geen apparaten ingesteld.</div>`}</div>`;
+}
+
+function viewPhotos(el) {
+  const photos = [...state.memory, ...state.random];
+  el.innerHTML = photos.length
+    ? `<div class="grid" style="grid-template-columns:repeat(4,1fr)">${photos.slice(0, 24).map((p) => `<img src="/api/photos/${esc(p.id)}" style="width:100%;height:180px;object-fit:cover;border-radius:14px" loading="lazy" alt="">`).join("")}</div>
+       <p><button class="btn primary" data-action="saver">▶️ Diavoorstelling</button></p>`
+    : `<p class="empty">Koppel Immich (IMMICH_URL / IMMICH_API_KEY) om familiefoto's te tonen.</p>`;
+}
+
+async function viewRewards(el) {
+  const kids = (state.board?.people ?? []).filter((p) => p.role === "child");
+  const who = state.viewArg?.member ?? kids[0]?.id;
+  const data = await get("/api/rewards");
+  if (state.view !== "rewards") return;
+  const me = state.board.people.find((p) => p.id === who);
+  const available = me ? me.points - me.pendingPoints : 0;
+  const names = Object.fromEntries(state.board.people.map((p) => [p.id, p]));
+  el.innerHTML = `
+    <div class="who">${kids.map((k) => `<button class="${k.id === who ? "on" : ""}" style="--c:${esc(k.color)}" data-action="rewards-who" data-id="${k.id}">${esc(k.emoji)} ${esc(k.name)} · ${k.points}⭐</button>`).join("")}</div>
+    <div class="grid">${data.rewards.map((r) => `<button class="tile" data-action="request-reward" data-id="${r.id}" data-member="${who}" ${available < r.cost ? "disabled" : ""}>
+      <span>${esc(r.emoji)}</span>${esc(r.title)}<small>${r.cost}⭐</small></button>`).join("")}</div>
+    <h2 class="section-title">Wacht op goedkeuring</h2>
+    ${data.pending.map((q) => `<div class="req"><span class="grow">${esc(names[q.member_id]?.emoji ?? "")} ${esc(names[q.member_id]?.name ?? "")}: ${esc(q.title)} (${q.cost}⭐)</span>
+      <button class="btn primary" data-action="decide" data-id="${q.id}" data-d="approve">✓ Goed</button>
+      <button class="btn danger" data-action="decide" data-id="${q.id}" data-d="reject">✕</button></div>`).join("") || `<div class="empty">Niets</div>`}`;
+}
+
+async function viewPerson(el) {
+  const p = state.board?.people.find((x) => x.id === state.viewArg);
+  if (!p) return close();
+  $("#sheet-title").textContent = `${p.emoji} ${p.name} · ${p.points}⭐`;
+  const ledger = await get(`/api/members/${p.id}/ledger`);
+  if (state.view !== "person") return;
+  const part = (k) => p.routines.filter((r) => r.part === k).map((r) => itemHtml("routine", r, p.id)).join("") || `<div class="empty">—</div>`;
+  el.innerHTML = `<div class="person">
+    <div class="col"><h2>☀️ Ochtend</h2><div class="items">${part("morning")}</div><h2 class="section-title">🌙 Avond</h2><div class="items">${part("evening")}</div></div>
+    <div class="col"><h2>Taken vandaag</h2><div class="items">${p.chores.map((c) => itemHtml("chore", c, p.id)).join("") || `<div class="empty">Geen taken vandaag</div>`}</div>
+      <p><button class="btn primary" data-action="open" data-view="rewards" data-member="${p.id}">🎁 Beloningen</button></p></div>
+    <div class="col ledger"><h2>Punten</h2>${ledger.map((l) => `<div><span>${esc(l.reason)}</span><b class="${l.delta > 0 ? "plus" : "min"}">${l.delta > 0 ? "+" : ""}${l.delta}</b></div>`).join("") || `<div class="empty">Nog geen punten</div>`}</div>
+  </div>`;
+}
+
+// ---------- admin ----------
+
+const DAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"];
+const ADMIN = {
+  members: { label: "Gezin", fields: { name: ["Naam", "text"], role: ["Rol", "enum", { parent: "Ouder", child: "Kind" }], emoji: ["Emoji", "text"], color: ["Kleur", "color"], birthday: ["Verjaardag", "date"], sort: ["Volgorde", "number"] }, show: (r) => `${r.emoji} ${r.name}`, sub: (r) => (r.role === "child" ? "kind" : "ouder") + (r.birthday ? ` · 🎂 ${r.birthday}` : "") },
+  chores: { label: "Taken", fields: { title: ["Taak", "text"], emoji: ["Emoji", "text"], points: ["Punten", "number"], member_id: ["Voor", "member"], days: ["Dagen", "days"], active: ["Actief", "bool"], sort: ["Volgorde", "number"] }, show: (r) => `${r.emoji} ${r.title}`, sub: (r) => `${memberName(r.member_id) ?? "iedereen"} · ${r.points}⭐ · ${daysLabel(r.days)}${r.active ? "" : " · uit"}` },
+  routines: { label: "Routines", fields: { member_id: ["Voor", "member"], part: ["Moment", "enum", { morning: "Ochtend", evening: "Avond" }], title: ["Stap", "text"], emoji: ["Emoji", "text"], days: ["Dagen", "days"], sort: ["Volgorde", "number"] }, show: (r) => `${r.emoji} ${r.title}`, sub: (r) => `${memberName(r.member_id)} · ${r.part === "morning" ? "ochtend" : "avond"} · ${daysLabel(r.days)}` },
+  rewards: { label: "Beloningen", fields: { title: ["Beloning", "text"], emoji: ["Emoji", "text"], cost: ["Kost", "number"], active: ["Actief", "bool"], sort: ["Volgorde", "number"] }, show: (r) => `${r.emoji} ${r.title}`, sub: (r) => `${r.cost}⭐${r.active ? "" : " · uit"}` },
+  countdowns: { label: "Aftellen", fields: { title: ["Wat", "text"], date: ["Datum", "date"], emoji: ["Emoji", "text"] }, show: (r) => `${r.emoji} ${r.title}`, sub: (r) => r.date },
+};
+const memberName = (id) => state.board?.people.find((p) => p.id === id)?.name;
+const daysLabel = (d) => (d ? d.split(",").map((n) => DAYS[n - 1]).join(" ") : "elke dag");
+
+async function viewAdmin(el) {
+  el.dataset.static = "1";
+  if (!state.pin) return pinPad(el);
+  const tabs = [...Object.entries(ADMIN).map(([k, v]) => [k, v.label]), ["points", "Punten"], ["settings", "Instellingen"]];
+  const tab = state.adminTab;
+  let body = "";
+  try {
+    if (ADMIN[tab]) body = await adminTable(tab);
+    else if (tab === "points") body = adminPoints();
+    else body = await adminSettings();
+  } catch (e) {
+    if (!state.pin) return pinPad(el);
+    body = `<p class="empty">${esc(e.message)}</p>`;
+  }
+  if (state.view !== "admin") return;
+  el.innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button class="chip ${k === tab ? "on" : ""}" data-action="admin-tab" data-tab="${k}">${l}</button>`).join("")}
+    <button class="chip" data-action="lock" style="margin-left:auto">🔒 Vergrendel</button></div>${body}`;
+}
+
+function pinPad(el, entered = "") {
+  el.innerHTML = `<p class="empty" style="text-align:center">Ouder-PIN</p><div class="pin-dots">${"●".repeat(entered.length) || "&nbsp;"}</div>
+    <div class="pinpad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, "⌫", 0, "OK"].map((k) => `<button data-action="pin" data-k="${k}" data-v="${entered}">${k}</button>`).join("")}</div>`;
+}
+
+async function adminTable(table) {
+  const rows = await api("GET", `/api/admin/${table}`, undefined, true);
+  const def = ADMIN[table];
+  const edit = state.adminEdit;
+  const current = edit === "new" ? {} : rows.find((r) => r.id === edit);
+  return `<div class="rows">${rows.map((r) => `<div class="row"><span class="grow">${esc(def.show(r))} <small>${esc(def.sub(r))}</small></span>
+      <button class="chip" data-action="admin-edit" data-id="${r.id}">✏️</button>
+      <button class="chip" data-action="admin-del" data-table="${table}" data-id="${r.id}">🗑️</button></div>`).join("")}</div>
+    ${current ? adminForm(table, current) : `<p><button class="btn primary" data-action="admin-edit" data-id="new">＋ Toevoegen</button></p>`}`;
+}
+
+function adminForm(table, r) {
+  const fields = ADMIN[table].fields;
+  const people = state.board?.people ?? [];
+  const input = (key, [label, type, opts]) => {
+    const v = r[key] ?? "";
+    if (type === "enum") return `<label>${label}<select name="${key}">${Object.entries(opts).map(([k, l]) => `<option value="${k}" ${v === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>`;
+    if (type === "member") return `<label>${label}<select name="${key}">${table === "chores" ? `<option value="">Iedereen (wie helpt)</option>` : ""}${people.map((p) => `<option value="${p.id}" ${v === p.id ? "selected" : ""}>${esc(p.emoji + " " + p.name)}</option>`).join("")}</select></label>`;
+    if (type === "bool") return `<label>${label}<select name="${key}"><option value="1" ${v !== 0 ? "selected" : ""}>Ja</option><option value="0" ${v === 0 ? "selected" : ""}>Nee</option></select></label>`;
+    if (type === "days") {
+      const on = String(v).split(",").filter(Boolean).map(Number);
+      return `<label>${label} <small>(niets = elke dag)</small><div class="days" data-days="${key}">${DAYS.map((d, i) => `<button type="button" class="${on.includes(i + 1) ? "on" : ""}" data-action="day" data-d="${i + 1}">${d}</button>`).join("")}</div></label>`;
+    }
+    return `<label>${label}<input name="${key}" type="${type}" value="${esc(v)}"></label>`;
+  };
+  return `<form class="form" id="admin-form" data-table="${table}" data-id="${r.id ?? ""}">${Object.entries(fields).map(([k, f]) => input(k, f)).join("")}
+    <div class="actions"><button type="button" class="btn primary" data-action="admin-save">💾 Bewaren</button><button type="button" class="btn" data-action="admin-cancel">Annuleren</button></div></form>`;
+}
+
+function adminPoints() {
+  const kids = state.board?.people ?? [];
+  return `<div class="rows">${kids.map((p) => `<div class="row"><span class="grow">${esc(p.emoji)} ${esc(p.name)} <small>${p.points}⭐</small></span>
+    ${[-5, -1, 1, 5, 10].map((d) => `<button class="chip" data-action="points" data-id="${p.id}" data-d="${d}">${d > 0 ? "+" : ""}${d}</button>`).join("")}</div>`).join("")}</div>`;
+}
+
+async function adminSettings() {
+  const s = state.status;
+  const yes = (b) => (b ? "✅" : "—");
+  return `<div class="rows">
+    <div class="row"><span class="grow">Google Agenda</span>${yes(s?.integrations.calendar)}</div>
+    <div class="row"><span class="grow">Weer</span>${esc(s?.integrations.weather)}</div>
+    <div class="row"><span class="grow">Ophaling (Recycle!)</span>${yes(s?.integrations.recycle)}</div>
+    <div class="row"><span class="grow">Food planner</span>${yes(s?.integrations.foodPlanner)}</div>
+    <div class="row"><span class="grow">Immich</span>${yes(s?.integrations.immich)}</div>
+    <div class="row"><span class="grow">Home Assistant</span>${yes(s?.integrations.homeAssistant)}</div>
+  </div>
+  <form class="form" id="pin-form"><label>Nieuwe ouder-PIN<input name="pin" type="password" inputmode="numeric" pattern="[0-9]*"></label>
+    <div class="actions"><button type="button" class="btn primary" data-action="save-pin">PIN wijzigen</button></div></form>
+  <form class="form" id="event-form"><label>Nieuwe afspraak<input name="title" placeholder="Wat?"></label><label>Datum<input name="date" type="date" value="${localDate()}"></label>
+    <label>Uur (leeg = hele dag)<input name="time" type="time"></label>
+    <div class="actions"><button type="button" class="btn primary" data-action="add-event" ${s?.integrations.calendar ? "" : "disabled"}>📅 Toevoegen</button></div></form>
+  <p><button class="btn" data-action="reload">🔄 Herladen</button></p>`;
+}
+
+// ---------- actions ----------
+
+const ACTIONS = {
+  home: close,
+  close,
+  open: (b) => open(b.dataset.view, b.dataset.member ? { member: Number(b.dataset.member) } : null),
+  person: (b) => open("person", Number(b.dataset.id)),
+  async chore(b, e) {
+    const done = b.dataset.done === "1";
+    if (done) await api("DELETE", `/api/chores/${b.dataset.id}/done`);
+    else { await api("POST", `/api/chores/${b.dataset.id}/done`, { memberId: Number(b.dataset.member) }); confetti(e.clientX, e.clientY); }
+    await refreshBoard();
+  },
+  async routine(b, e) {
+    const done = b.dataset.done !== "1";
+    await api("POST", `/api/routines/${b.dataset.id}/done`, { done });
+    if (done) confetti(e.clientX, e.clientY);
+    await refreshBoard();
+  },
+  async shared(b) {
+    if (b.dataset.done === "1") { await api("DELETE", `/api/chores/${b.dataset.id}/done`); return refreshBoard(); }
+    // Ask who did it.
+    const people = state.board.people;
+    $("#sheet-title").textContent = "Wie heeft geholpen?";
+    state.view = "pick";
+    $("#overlay").hidden = false;
+    $("#sheet-body").innerHTML = `<div class="grid">${people.map((p) => `<button class="tile" data-action="shared-by" data-id="${b.dataset.id}" data-member="${p.id}"><span>${esc(p.emoji)}</span>${esc(p.name)}</button>`).join("")}</div>`;
+  },
+  async "shared-by"(b, e) {
+    await api("POST", `/api/chores/${b.dataset.id}/done`, { memberId: Number(b.dataset.member) });
+    confetti(e.clientX, e.clientY);
+    close();
+    await refreshBoard();
+  },
+  "rewards-who": (b) => { state.viewArg = { member: Number(b.dataset.id) }; renderView(); },
+  async "request-reward"(b) {
+    await api("POST", `/api/rewards/${b.dataset.id}/request`, { memberId: Number(b.dataset.member) });
+    toast("Gevraagd! Mama of papa keurt het goed 🙌");
+    await refreshBoard();
+  },
+  async decide(b) {
+    if (!state.pin) { state.adminTab = "points"; return open("admin"); }
+    await api("POST", `/api/redemptions/${b.dataset.id}/${b.dataset.d}`, undefined, true);
+    await refreshBoard();
+  },
+  async toggle(b) {
+    await api("POST", "/api/home/toggle", { id: b.dataset.id });
+    houseData = await get("/api/home");
+    renderView();
+  },
+  async timer(b) {
+    await api("POST", "/api/timers", { label: b.dataset.label, minutes: Number(b.dataset.min) });
+    toast(`⏲️ ${b.dataset.label}: ${b.dataset.min} min`);
+    close();
+    await refreshBoard();
+  },
+  async "del-timer"(b) { await api("DELETE", `/api/timers/${b.dataset.id}`); await refreshBoard(); },
+  async "stop-alarm"(b) {
+    await Promise.all(b.dataset.ids.split(",").map((id) => api("DELETE", `/api/timers/${id}`)));
+    await refreshBoard();
+  },
+  "clear-canvas": () => setupCanvas(),
+  async "save-note"() {
+    const text = $("#note-text").value.trim();
+    const author = $("#note-author").value;
+    if (pen.dirty) await api("POST", "/api/notes", { kind: "drawing", image: canvasPng(), color: pen.paper, author, text });
+    else if (text) await api("POST", "/api/notes", { kind: "text", text, color: pen.paper, author });
+    else return toast("Teken of typ eerst iets ✏️");
+    await refreshBoard();
+    close();
+  },
+  async "del-note"(b) { await api("DELETE", `/api/notes/${b.dataset.id}`); await refreshBoard(); $("#sheet-body").dataset.static = ""; renderView(true); },
+  saver: () => { close(); startSaver(); },
+  pin(b) {
+    let v = b.dataset.v;
+    const k = b.dataset.k;
+    if (k === "⌫") v = v.slice(0, -1);
+    else if (k === "OK") {
+      state.pin = v;
+      return api("POST", "/api/auth/check", {}, true).then(() => { sessionStorage.setItem("pin", v); renderView(true); }).catch((e) => { toast(e.message); pinPad($("#sheet-body")); });
+    } else if (v.length < 12) v += k;
+    pinPad($("#sheet-body"), v);
+  },
+  lock: () => { state.pin = ""; sessionStorage.removeItem("pin"); renderView(true); },
+  "admin-tab": (b) => { state.adminTab = b.dataset.tab; state.adminEdit = null; renderView(true); },
+  "admin-edit": (b) => { state.adminEdit = b.dataset.id === "new" ? "new" : Number(b.dataset.id); renderView(true); },
+  "admin-cancel": () => { state.adminEdit = null; renderView(true); },
+  day: (b) => b.classList.toggle("on"),
+  async "admin-save"() {
+    const form = $("#admin-form");
+    const body = Object.fromEntries(new FormData(form));
+    for (const el of form.querySelectorAll("[data-days]")) body[el.dataset.days] = [...el.querySelectorAll("button.on")].map((x) => Number(x.dataset.d));
+    const { table, id } = form.dataset;
+    await api(id ? "PUT" : "POST", `/api/admin/${table}${id ? "/" + id : ""}`, body, true);
+    state.adminEdit = null;
+    await refreshBoard();
+    renderView(true);
+  },
+  async "admin-del"(b) {
+    if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = "Zeker?"; return; }
+    await api("DELETE", `/api/admin/${b.dataset.table}/${b.dataset.id}`, undefined, true);
+    await refreshBoard();
+    renderView(true);
+  },
+  async points(b) {
+    await api("POST", `/api/members/${b.dataset.id}/points`, { delta: Number(b.dataset.d), reason: Number(b.dataset.d) > 0 ? "Bonus van mama/papa" : "Correctie" }, true);
+    await refreshBoard();
+    renderView(true);
+  },
+  async "save-pin"() {
+    await api("PUT", "/api/auth/pin", { pin: $("#pin-form [name=pin]").value }, true);
+    state.pin = $("#pin-form [name=pin]").value;
+    sessionStorage.setItem("pin", state.pin);
+    toast("PIN gewijzigd");
+  },
+  async "add-event"() {
+    const f = Object.fromEntries(new FormData($("#event-form")));
+    await api("POST", "/api/calendar/events", f, true);
+    toast("Afspraak toegevoegd 📅");
+    state.calendar = await get("/api/calendar?days=14");
+    renderAgenda();
+  },
+  reload: () => location.reload(),
+};
+
+document.addEventListener("click", (e) => {
+  const sw = e.target.closest("[data-ink],[data-paper]");
+  if (sw) {
+    const attr = sw.dataset.ink ? "ink" : "paper";
+    sw.parentElement.querySelectorAll(".swatch").forEach((s) => s.classList.toggle("on", s === sw));
+    pen[attr] = sw.dataset[attr];
+    if (attr === "paper") $("#canvas-box").style.setProperty("--nc", pen.paper);
+    return;
+  }
+  const b = e.target.closest("[data-action]");
+  if (!b) return;
+  const fn = ACTIONS[b.dataset.action];
+  if (fn) safe(() => fn(b, e));
+});
+
+$("#overlay").addEventListener("click", (e) => { if (e.target.id === "overlay") close(); });
+
+// ---------- screensaver & night ----------
+
+let lastTouch = Date.now();
+let saverTimer = null;
+const isNight = () => { const h = new Date().getHours() + new Date().getMinutes() / 60; return h >= NIGHT.from || h < NIGHT.to; };
+
+function wake() {
+  lastTouch = Date.now();
+  if (!$("#saver").hidden) { $("#saver").hidden = true; clearInterval(saverTimer); }
+}
+["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, wake, { capture: true }));
+
+function startSaver() {
+  const saver = $("#saver");
+  saver.hidden = false;
+  saver.classList.toggle("night", isNight());
+  const photos = [...state.memory, ...state.random];
+  const next = state.calendar?.data?.find((e) => (e.allDay ? e.start >= localDate() : Date.parse(e.start) > Date.now()));
+  $("#saver-next").textContent = next ? `${relDay(next.allDay ? next.start : localDate(new Date(next.start)))}${next.allDay ? "" : " " + timeOf(next.start)}: ${next.title}` : "";
+  let i = 0, flip = false;
+  const show = () => {
+    saver.classList.toggle("night", isNight());
+    renderClock();
+    if (!photos.length || isNight()) return;
+    const [a, b] = flip ? ["#saver-a", "#saver-b"] : ["#saver-b", "#saver-a"];
+    $(a).src = `/api/photos/${photos[i++ % photos.length].id}`;
+    $(a).onload = () => { $(a).classList.add("show"); $(b).classList.remove("show"); };
+    flip = !flip;
+  };
+  show();
+  clearInterval(saverTimer);
+  saverTimer = setInterval(show, 12_000);
+}
+
+setInterval(() => {
+  if ($("#saver").hidden && Date.now() - lastTouch > IDLE_MS && $("#alarm").hidden) { close(); startSaver(); }
+}, 15_000);
+
+// ---------- polling ----------
+
+async function refreshBoard() {
+  const b = await get("/api/board");
+  clockSkew = b.now - Date.now();
+  state.board = b;
+  renderAll();
+}
+
+async function refresh(key, path, render) {
+  try { state[key] = await get(path); render(); } catch (e) { console.warn(path, e); }
+}
+
+const every = (ms, fn) => { fn(); setInterval(fn, ms); };
+
+async function start() {
+  state.status = await get("/api/status").catch(() => null);
+  renderClock();
+  setInterval(renderClock, 1000);
+  setInterval(renderTimers, 1000);
+  every(20_000, () => safe(refreshBoard));
+  every(5 * 60_000, () => refresh("calendar", "/api/calendar?days=14", renderAgenda));
+  every(15 * 60_000, () => refresh("weather", "/api/weather", renderWeather));
+  every(60 * 60_000, () => refresh("bins", "/api/bins", renderBins));
+  every(10 * 60_000, () => refresh("meals", "/api/meals", renderDinner));
+  every(60 * 60_000, async () => {
+    state.memory = (await get("/api/photos/today").catch(() => null))?.data ?? [];
+    state.random = (await get("/api/photos/random").catch(() => null))?.data ?? [];
+    renderMemory();
+  });
+  // Re-render periodic bits (agenda "past" fading, memory rotation) and reload once a night for updates.
+  setInterval(() => { renderAgenda(); renderMemory(); }, 60_000);
+  setInterval(() => { const n = new Date(); if (n.getHours() === 4 && n.getMinutes() === 0) location.reload(); }, 60_000);
+}
+
+start();

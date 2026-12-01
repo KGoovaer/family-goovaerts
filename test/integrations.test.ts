@@ -1,0 +1,73 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { parseCalendars, toEvent, GoogleCalendar } from "../src/integrations/google-calendar.ts";
+import { parseCollections } from "../src/integrations/recycle.ts";
+import { wmoToCondition } from "../src/integrations/weather.ts";
+import { parseEntities } from "../src/integrations/home-assistant.ts";
+
+test("calendar config: id|label|color; separated by ;", () => {
+  assert.deepEqual(parseCalendars("a@gmail.com|Papa|#3d6fb6; fam@group.calendar.google.com|Gezin"), [
+    { id: "a@gmail.com", label: "Papa", color: "#3d6fb6" },
+    { id: "fam@group.calendar.google.com", label: "Gezin", color: "#4f8a8b" },
+  ]);
+});
+
+test("google events map timed and all-day", () => {
+  const cal = { id: "x", label: "Gezin", color: "#123456" };
+  assert.equal(toEvent({ id: "1", start: { date: "2026-12-01" }, end: { date: "2026-12-02" } }, cal).allDay, true);
+  const t = toEvent({ id: "2", summary: "Zwemmen", start: { dateTime: "2026-12-01T16:30:00+01:00" }, end: { dateTime: "2026-12-01T17:30:00+01:00" } }, cal);
+  assert.deepEqual([t.title, t.allDay, t.start], ["Zwemmen", false, "2026-12-01T16:30:00+01:00"]);
+});
+
+test("google calendar signs a service-account JWT and lists events from every calendar", async () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const sa = JSON.stringify({ client_email: "sa@p.iam.gserviceaccount.com", private_key: privateKey.export({ type: "pkcs8", format: "pem" }) });
+  const cal = new GoogleCalendar({ GOOGLE_SERVICE_ACCOUNT_JSON: sa, GOOGLE_CALENDARS: "a|A|#111111;b|B|#222222" });
+  const calls: string[] = [];
+  const orig = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    calls.push(String(url));
+    if (String(url).includes("oauth2")) {
+      const assertion = new URLSearchParams(String(init!.body)).get("assertion")!;
+      assert.equal(assertion.split(".").length, 3);
+      return Response.json({ access_token: "tok", expires_in: 3600 });
+    }
+    const which = String(url).includes("/calendars/a/") ? "A" : "B";
+    return Response.json({ items: [{ id: which, summary: which, start: { dateTime: which === "A" ? "2026-12-01T18:00:00+01:00" : "2026-12-01T08:00:00+01:00" }, end: { dateTime: "2026-12-01T19:00:00+01:00" } }, { id: "c", status: "cancelled", start: { date: "2026-12-01" }, end: { date: "2026-12-02" } }] });
+  }) as typeof fetch;
+  try {
+    const events = await cal.events("2026-12-01", 7);
+    assert.deepEqual(events.map((e) => e.title), ["B", "A"]);
+    assert.equal(calls.filter((c) => c.includes("oauth2")).length, 1, "token reused");
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
+
+test("recycle collections: Dutch names, replaced pickups and events skipped", () => {
+  const items = [
+    { type: "collection", timestamp: "2026-12-03T00:00:00.000Z", fraction: { name: { nl: "GFT", en: "Organic" }, color: "#5a9e3a" } },
+    { type: "collection", timestamp: "2026-12-02T00:00:00.000Z", fraction: { name: { nl: "PMD" }, color: "#2f6fc4" } },
+    { type: "collection", timestamp: "2026-12-04T00:00:00.000Z", fraction: { name: { nl: "Rest" } }, exception: { replacedBy: {} } },
+    { type: "event", timestamp: "2026-12-05T00:00:00.000Z", event: { title: { nl: "Containerpark dicht" } } },
+  ];
+  assert.deepEqual(parseCollections(items), [
+    { date: "2026-12-02", name: "PMD", color: "#2f6fc4" },
+    { date: "2026-12-03", name: "GFT", color: "#5a9e3a" },
+  ]);
+});
+
+test("WMO codes map to HA conditions", () => {
+  assert.equal(wmoToCondition(0), "sunny");
+  assert.equal(wmoToCondition(0, false), "clear-night");
+  assert.equal(wmoToCondition(61), "rainy");
+  assert.equal(wmoToCondition(73), "snowy");
+});
+
+test("HA entity list with optional labels; junk dropped", () => {
+  assert.deepEqual(parseEntities("light.keuken=Keuken, scene.film , bad entry"), [
+    { id: "light.keuken", label: "Keuken" },
+    { id: "scene.film", label: null },
+  ]);
+});

@@ -81,6 +81,8 @@ test("HA without HA_ENTITIES lists lights/scenes/covers and only toggles those",
     { entity_id: "light.keuken", state: "on", attributes: { friendly_name: "Keuken" } },
     { entity_id: "light.dead", state: "unavailable", attributes: {} },
     { entity_id: "weather.home", state: "rainy", attributes: {} },
+    { entity_id: "cover.garagedoor_controller", state: "closed", attributes: { friendly_name: "Garagedoor controller" } },
+    { entity_id: "cover.x", state: "closed", attributes: { device_class: "gate" } },
   ];
   const posted: string[] = [];
   const orig = globalThis.fetch;

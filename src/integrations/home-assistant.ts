@@ -12,6 +12,12 @@ const TOGGLE: Record<string, [string, string]> = {
 
 const AUTO_DOMAINS = ["light", "scene", "cover"];
 
+/** Garage doors, gates and doors never go on the kids' wall unless listed explicitly in HA_ENTITIES. */
+function isAccessCover(s: HaState): boolean {
+  if (!s.entity_id.startsWith("cover.")) return false;
+  return ["garage", "gate", "door"].includes(s.attributes.device_class) || /garage|poort|gate|deur|door/i.test(`${s.entity_id} ${s.attributes.friendly_name ?? ""}`);
+}
+
 export function parseEntities(v: string | undefined): { id: string; label: string | null }[] {
   return (v ?? "").split(",").map((s) => s.trim()).filter(Boolean).map((s) => {
     const [id, label] = s.split("=").map((x) => x.trim());
@@ -63,7 +69,7 @@ export class HomeAssistant {
   private wallList(states: HaState[]): { id: string; label: string | null }[] {
     if (this.entities.length) return this.entities;
     return states
-      .filter((s) => AUTO_DOMAINS.includes(s.entity_id.split(".")[0]) && s.state !== "unavailable" && !s.attributes.hidden)
+      .filter((s) => AUTO_DOMAINS.includes(s.entity_id.split(".")[0]) && s.state !== "unavailable" && !s.attributes.hidden && !isAccessCover(s))
       .sort((a, b) => AUTO_DOMAINS.indexOf(a.entity_id.split(".")[0]) - AUTO_DOMAINS.indexOf(b.entity_id.split(".")[0]) || String(a.attributes.friendly_name).localeCompare(String(b.attributes.friendly_name)))
       .slice(0, 24)
       .map((s) => ({ id: s.entity_id, label: null }));

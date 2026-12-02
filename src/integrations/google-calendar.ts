@@ -16,13 +16,21 @@ export type CalEvent = {
 
 type ServiceAccount = { client_email: string; private_key: string };
 
+/** Accepts a bare calendar ID or a Google Calendar embed/share URL (`?src=` or `?cid=`). */
+export function calendarId(v: string): string {
+  if (!/^https?:\/\//i.test(v)) return v;
+  const q = new URL(v).searchParams;
+  return q.get("src") ?? q.get("cid") ?? v;
+}
+
 export function parseCalendars(v: string | undefined): CalendarDef[] {
   return (v ?? "")
     .split(";")
     .map((s) => s.trim())
     .filter(Boolean)
     .map((s) => {
-      const [id, label, color] = s.split("|").map((x) => x.trim());
+      const [raw, label, color] = s.split("|").map((x) => x.trim());
+      const id = calendarId(raw);
       return { id, label: label || id.split("@")[0], color: /^#[0-9a-f]{6}$/i.test(color ?? "") ? color : "#4f8a8b" };
     });
 }

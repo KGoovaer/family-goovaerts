@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { parseCalendars, toEvent, GoogleCalendar } from "../src/integrations/google-calendar.ts";
+import { calendarId, parseCalendars, toEvent, GoogleCalendar } from "../src/integrations/google-calendar.ts";
 import { parseCollections } from "../src/integrations/recycle.ts";
 import { wmoToCondition } from "../src/integrations/weather.ts";
 import { parseEntities } from "../src/integrations/home-assistant.ts";
@@ -117,4 +117,9 @@ test("a broken integration config doesn't stop the app", async () => {
   const { integrationsFromEnv } = await import("../src/app.ts");
   const integ = integrationsFromEnv({ GOOGLE_CALENDARS: "x|X", GOOGLE_SERVICE_ACCOUNT_JSON: "[not json" });
   assert.equal(integ.calendar, null);
+});
+
+test("calendar ID from embed URL", () => {
+  assert.equal(calendarId("https://calendar.google.com/calendar/embed?src=me%40gmail.com&ctz=Europe%2FBrussels"), "me@gmail.com");
+  assert.equal(calendarId("fam@group.calendar.google.com"), "fam@group.calendar.google.com");
 });

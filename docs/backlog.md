@@ -2,7 +2,7 @@
 
 - Basketball games from belgian-bball-stats on the agenda
 - Streaks / bonus points for complete routines; weekly allowance payout
-- Voice: HA Assist satellite or Hermes voice → add event / start timer
+- Voice: "Hey Hermes" wake word (tap-to-talk 🎤 exists)
 - Hermes as MCP server instead of the curl skill
 - Tesla range/charge (teslamate), NMBS/De Lijn departures for school mornings
 - Music card (Music Assistant via HA)

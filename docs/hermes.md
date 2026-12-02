@@ -38,3 +38,11 @@ A ready-made skill is in [`hermes-skill/SKILL.md`](hermes-skill/SKILL.md): copy 
 `~/.hermes/skills/productivity/family-dashboard/` on the Hermes host and put `FAMILY_DASHBOARD_URL` and
 `FAMILY_DASHBOARD_TOKEN` in `~/.hermes/family-dashboard.env` (mode 600). Schedule the brief with
 `hermes cron create '30 6 * * *' --name family-morning-brief --skill family-dashboard --deliver local --timezone Europe/Brussels '<prompt>'`.
+
+## Talk to Hermes (🎤 on the wall)
+
+Tap 🎤 in the header and speak; recording stops after ~1.3 s of quiet. The tablet posts the audio to
+`POST /api/voice`, the dashboard transcribes it (`STT_*`, Whisper) and starts a normal Hermes run with
+`VOICE_INSTRUCTIONS` (short spoken Dutch, no Markdown, may use the family-dashboard skill to add events or
+timers). The tablet polls `GET /api/ask/:id`, shows the answer and speaks it. Tapping 🎤 again within 2 min
+continues the conversation (same thread). Voice questions also show up under 🤖 Vraag.

@@ -8,7 +8,7 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { HttpError, Router, id, readJson, send, str } from "./http.ts";
+import { HttpError, Router, id, readBody, readJson, send, str } from "./http.ts";
 import { Store, isTable } from "./db.ts";
 import { countdowns, currentPart, peopleToday } from "./board.ts";
 import { TtlCache } from "./cache.ts";
@@ -18,7 +18,8 @@ import { HomeAssistant, demoDevices } from "./integrations/home-assistant.ts";
 import { Immich, isAssetId } from "./integrations/immich.ts";
 import { FoodPlanner, demoMeals, pickRecipes } from "./integrations/food-planner.ts";
 import { Recycle, demoPickups } from "./integrations/recycle.ts";
-import { Hermes, type Turn } from "./integrations/hermes.ts";
+import { ASK_INSTRUCTIONS, Hermes, VOICE_INSTRUCTIONS, type Turn } from "./integrations/hermes.ts";
+import { Stt, Tts, isNoise } from "./integrations/speech.ts";
 import { demoWeather, haWeather, openMeteo, type Weather } from "./integrations/weather.ts";
 
 const WEB_DIR = fileURLToPath(new URL("../web/", import.meta.url));
@@ -30,6 +31,8 @@ export type Integrations = {
   food: FoodPlanner | null;
   recycle: Recycle | null;
   hermes: Hermes | null;
+  stt: Stt | null;
+  tts: Tts | null;
   weather: { haEntity: string | null; lat: string | null; lon: string | null };
 };
 
@@ -52,6 +55,8 @@ export function integrationsFromEnv(env = process.env): Integrations {
     food: attempt("food planner", () => FoodPlanner.fromEnv(env)),
     recycle: attempt("recycle", () => Recycle.fromEnv(env)),
     hermes: attempt("hermes", () => Hermes.fromEnv(env)),
+    stt: attempt("speech-to-text", () => Stt.fromEnv(env)),
+    tts: attempt("text-to-speech", () => Tts.fromEnv(env)),
     weather: { haEntity: env.HA_WEATHER_ENTITY || null, lat: env.WEATHER_LAT || null, lon: env.WEATHER_LON || null },
   };
 }
@@ -97,6 +102,7 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
       today: today(), tz: TZ, demo,
       integrations: {
         calendar: Boolean(integ.calendar), homeAssistant: Boolean(integ.ha), immich: Boolean(integ.immich), foodPlanner: Boolean(integ.food), recycle: Boolean(integ.recycle), hermes: Boolean(integ.hermes),
+        voice: { listen: Boolean(integ.hermes && integ.stt), serverVoice: Boolean(integ.tts) },
         weather: integ.ha ? "home-assistant" : integ.weather.lat ? "open-meteo" : "none",
       },
       calendars: integ.calendar?.calendars.map((c) => ({ label: c.label, color: c.color })) ?? [],
@@ -125,9 +131,9 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
 
   let askPoll: Promise<void> | null = null;
   let askPolledAt = 0;
-  /** Polls Hermes for unfinished questions, at most every 3 s however many tablets ask. */
+  /** Polls Hermes for unfinished questions, at most every second however many tablets ask. */
   function refreshAsks(): Promise<void> {
-    if (!integ.hermes || askPoll || Date.now() - askPolledAt < 3000) return askPoll ?? Promise.resolve();
+    if (!integ.hermes || askPoll || Date.now() - askPolledAt < 1000) return askPoll ?? Promise.resolve();
     const hermes = integ.hermes;
     askPoll = (async () => {
       for (const a of store.asks().filter((a) => (a.status === "running" || a.status === "waiting") && a.run_id)) {
@@ -159,25 +165,72 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
     send(res, 200, { enabled: Boolean(integ.hermes), data: store.asks() });
   });
 
-  r.on("POST", "/api/ask", async (req, res) => {
-    if (!integ.hermes) throw new HttpError(503, "Hermes is niet gekoppeld (HERMES_URL / HERMES_API_KEY)");
-    const body = await readJson(req);
-    const question = str(body.question, 2000);
-    if (!question) throw new HttpError(400, "Lege vraag");
-    const root = body.thread == null ? null : store.ask(id(String(body.thread)));
-    if (body.thread != null && !root) throw new HttpError(404, "Vraag niet gevonden");
+  const NO_HERMES = "Hermes is niet gekoppeld (HERMES_URL / HERMES_API_KEY)";
+
+  /** Stores the question and starts a Hermes run; a follow-up (thread) carries the earlier turns. */
+  async function startAsk(hermes: Hermes, question: string, thread: unknown, instructions: string) {
+    const root = thread == null || thread === "" ? null : store.ask(id(String(thread)));
+    if (thread != null && thread !== "" && !root) throw new HttpError(404, "Vraag niet gevonden");
     const threadId = root ? (root.thread ?? root.id) : null;
     const history: Turn[] = threadId
       ? store.thread(threadId).filter((a) => a.answer).flatMap((a): Turn[] => [{ role: "user", content: a.question }, { role: "assistant", content: a.answer! }])
       : [];
     const ask = store.addAsk(question, threadId);
     try {
-      store.updateAsk(ask.id, { run_id: await integ.hermes.start(question, history) });
+      store.updateAsk(ask.id, { run_id: await hermes.start(question, history, instructions) });
     } catch (err) {
       console.error(`hermes start: ${(err as Error).message}`);
       store.updateAsk(ask.id, { status: "failed", error: "Hermes is niet bereikbaar. Probeer later opnieuw." });
     }
-    send(res, 202, store.ask(ask.id));
+    return store.ask(ask.id)!;
+  }
+
+  r.on("POST", "/api/ask", async (req, res) => {
+    if (!integ.hermes) throw new HttpError(503, NO_HERMES);
+    const body = await readJson(req);
+    const question = str(body.question, 2000);
+    if (!question) throw new HttpError(400, "Lege vraag");
+    send(res, 202, await startAsk(integ.hermes, question, body.thread, ASK_INSTRUCTIONS));
+  });
+
+  r.on("GET", "/api/ask/:id", async (_req, res, [aid]) => {
+    await refreshAsks();
+    const a = store.ask(id(aid));
+    if (!a) throw new HttpError(404, "Vraag niet gevonden");
+    send(res, 200, a);
+  });
+
+  // --- wall: talk to Hermes (mic button) ---
+  // Body: the recorded audio (webm/opus from MediaRecorder); ?thread= continues a conversation.
+
+  r.on("POST", "/api/voice", async (req, res, _p, url) => {
+    if (!integ.hermes) throw new HttpError(503, NO_HERMES);
+    if (!integ.stt) throw new HttpError(503, "Spraakherkenning is niet ingesteld (STT_API_KEY)");
+    const audio = await readBody(req, 4 * 1024 * 1024);
+    if (audio.length < 1000) throw new HttpError(422, "Ik heb niets gehoord");
+    let question: string;
+    try {
+      question = await integ.stt.transcribe(audio, String(req.headers["content-type"] ?? "audio/webm").split(";")[0]);
+    } catch (err) {
+      console.error(`stt: ${(err as Error).message}`);
+      throw new HttpError(502, "Spraakherkenning werkt even niet");
+    }
+    if (isNoise(question)) throw new HttpError(422, "Ik heb niets verstaan");
+    send(res, 202, await startAsk(integ.hermes, question.slice(0, 2000), url.searchParams.get("thread"), VOICE_INSTRUCTIONS));
+  });
+
+  r.on("POST", "/api/voice/speak", async (req, res) => {
+    if (!integ.tts) throw new HttpError(404, "Geen server-stem ingesteld (TTS_URL)");
+    const text = str((await readJson(req)).text, 4000);
+    if (!text) throw new HttpError(400, "Lege tekst");
+    try {
+      const { type, audio } = await integ.tts.speak(text);
+      res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store", "Content-Length": audio.length });
+      res.end(audio);
+    } catch (err) {
+      console.error(`tts: ${(err as Error).message}`);
+      throw new HttpError(502, "Stem werkt even niet");
+    }
   });
 
   r.on("POST", "/api/ask/seen", async (_req, res) => {

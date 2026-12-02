@@ -260,3 +260,10 @@ h2 { margin: 0 0 8px; font-size: 17px; letter-spacing: 0.04em; text-transform: u
 .shop-item { background: var(--card); border-radius: 12px; box-shadow: var(--shadow); padding: 12px 14px; display: flex; justify-content: space-between; gap: 8px; text-align: left; font-size: 17px; font-weight: 700; }
 .shop-item small { color: var(--muted); }
 .shop-item.done { opacity: 0.45; text-decoration: line-through; }
+.hf { background: #eaf5e4; border-radius: 16px; padding: 10px 12px; margin-bottom: 12px; }
+.hf-head { font-weight: 800; font-size: 16px; margin-bottom: 8px; } .hf-head small { color: var(--muted); font-weight: 700; margin-left: 6px; }
+.hf-row { display: flex; gap: 10px; overflow-x: auto; }
+.hf-meal { display: flex; gap: 8px; align-items: center; background: var(--card); border-radius: 12px; padding: 6px; min-width: 260px; max-width: 300px; }
+.hf-meal img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; }
+.hf-meal b { display: block; font-size: 14px; line-height: 1.2; margin-bottom: 4px; } .hf-meal small { color: #3f9a5b; font-weight: 800; }
+.hf-days { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; font-weight: 800; }

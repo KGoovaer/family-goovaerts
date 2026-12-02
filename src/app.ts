@@ -290,8 +290,8 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
   // --- wall: food-planner control (proxied; the planner itself has no auth and sits on the internal gateway) ---
 
   const FOOD_ROUTES: [string, RegExp][] = [
-    ["GET", /^\/api\/(status|plan|shopping|recipes\/\d+)$/],
-    ["POST", /^\/api\/(plan|shopping\/extras|shopping\/bring|shopping\/ah)$/],
+    ["GET", /^\/api\/(status|plan|shopping|recipes\/\d+|hellofresh\/box)$/],
+    ["POST", /^\/api\/(plan|shopping\/extras|shopping\/bring|shopping\/ah|hellofresh\/sync)$/],
     ["PUT", /^\/api\/(plan\/\d+|shopping\/check|shopping\/extras\/\d+)$/],
     ["DELETE", /^\/api\/(plan\/\d+|shopping\/extras\/\d+)$/],
   ];
@@ -325,7 +325,10 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
       const path = "/api/" + url.pathname.slice("/api/food/".length);
       if (!FOOD_ROUTES.some(([m, re]) => m === method && re.test(path))) throw new HttpError(404, "Not found");
       const out = await food.call(method, path + url.search, method === "GET" || method === "DELETE" ? undefined : await readJson(req));
-      if (method !== "GET") cache.clear("meals:");
+      if (method !== "GET") {
+        cache.clear("meals:");
+        if (path.startsWith("/api/hellofresh")) cache.clear("food:");
+      }
       send(res, out.status, out.body);
     });
   }

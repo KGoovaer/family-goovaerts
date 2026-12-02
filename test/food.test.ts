@@ -53,6 +53,8 @@ test("plan and shopping calls are forwarded; other planner routes are not", asyn
   assert.equal((await call("POST", "/api/food/plan", { date: "2026-12-03", recipeId: 1 })).status, 200);
   assert.ok(calls.includes('POST /api/plan {"date":"2026-12-03","recipeId":1}'));
   assert.equal((await call("PUT", "/api/food/shopping/check", { key: "kip", checked: true })).status, 200);
+  assert.equal((await call("GET", "/api/food/hellofresh/box")).status, 200);
+  assert.equal((await call("POST", "/api/food/hellofresh/finish", { link: "x" })).status, 404);
   assert.equal((await call("PUT", "/api/food/settings", {})).status, 404);
   assert.equal((await call("DELETE", "/api/food/recipes/1")).status, 404);
 });

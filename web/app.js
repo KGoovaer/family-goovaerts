@@ -560,9 +560,12 @@ function viewFood(el) {
 
 async function loadFood() {
   try {
-    if (food.mode === "shop") food.shop = await get(`/api/food/shopping?week=${food.week}`);
-    else food.plan = await get(`/api/food/plan?start=${food.week}`);
     food.status ??= await get("/api/food/status").catch(() => ({}));
+    if (food.mode === "shop") food.shop = await get(`/api/food/shopping?week=${food.week}`);
+    else {
+      food.plan = await get(`/api/food/plan?start=${food.week}`);
+      if (food.status.hellofresh && !food.box) food.box = await get("/api/food/hellofresh/box").catch(() => null);
+    }
     renderFood();
   } catch (e) {
     $("#food").innerHTML = `<p class="empty">${esc(e.message)}</p>`;
@@ -585,7 +588,7 @@ function renderFood() {
   if (food.mode === "shop") return renderShop(el);
   const entries = food.plan?.entries ?? [];
   const today = localDate();
-  el.innerHTML = foodTabs() + `<div class="food-week">${Array.from({ length: 7 }, (_, i) => {
+  el.innerHTML = foodTabs() + hfStrip() + `<div class="food-week">${Array.from({ length: 7 }, (_, i) => {
     const date = addDays(food.week, i);
     const list = entries.filter((e) => e.date === date);
     return `<div class="fd ${date === today ? "today" : ""} ${date < today ? "past" : ""}">
@@ -600,6 +603,17 @@ function renderFood() {
     </div>`;
   }).join("")}</div>
   <div class="food-import"><input id="food-url" placeholder="Plak een receptlink (HelloFresh, Dagelijkse Kost, …) om te importeren"><button class="btn" data-action="food-import">📥 Importeren</button></div>`;
+}
+
+function hfStrip() {
+  const meals = food.box?.meals ?? [];
+  if (!meals.length) return "";
+  return `<div class="hf"><div class="hf-head">📦 HelloFresh-box <small>${esc(food.box.weeks.join(" · "))}</small></div><div class="hf-row">${meals.map((m, i) => `
+    <div class="hf-meal">${m.image ? `<img src="${esc(m.image)}" alt="" loading="lazy">` : ""}
+      <div><b>${esc(m.name)}</b>${m.planned?.next ? `<small>✓ ${esc(dayName(m.planned.next, { weekday: "short", day: "numeric" }))}</small>`
+        : m.recipeId ? `<button class="chip" data-action="hf-plan" data-i="${i}">📅 Inplannen</button>`
+        : `<button class="chip" data-action="hf-sync">📥 Importeren</button>`}</div></div>`).join("")}</div>
+    ${food.hfPlan != null ? `<div class="hf-days">Welke dag? ${Array.from({ length: 7 }, (_, d) => addDays(food.week, d)).map((date) => `<button class="chip" data-action="hf-day" data-date="${date}">${esc(dayName(date, { weekday: "short", day: "numeric" }))}</button>`).join("")}<button class="chip" data-action="hf-cancel">✕</button></div>` : ""}</div>`;
 }
 
 function renderPick(el) {
@@ -738,6 +752,17 @@ function renderAskBadge() {
 // ---------- actions ----------
 
 const ACTIONS = {
+  "hf-plan": (b) => { food.hfPlan = Number(b.dataset.i); renderFood(); },
+  "hf-cancel": () => { food.hfPlan = null; renderFood(); },
+  async "hf-day"(b) {
+    const m = food.box.meals[food.hfPlan];
+    await foodWrite("POST", "/api/food/plan", { date: b.dataset.date, recipeId: m.recipeId, note: "" });
+    food.hfPlan = null; food.box = null; toast(`📦 ${m.name} ingepland`); loadFood();
+  },
+  async "hf-sync"() {
+    toast("HelloFresh-recepten worden opgehaald…");
+    food.box = await api("POST", "/api/food/hellofresh/sync"); renderFood();
+  },
   "food-mode": (b) => { food.mode = b.dataset.mode; loadFood(); },
   "food-week": (b) => { food.week = addDays(food.week, Number(b.dataset.d)); loadFood(); },
   "food-back": () => {

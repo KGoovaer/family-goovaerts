@@ -1,8 +1,9 @@
 # Family dashboard
 
 Kitchen wall board for the family, running on an old Galaxy Tab in landscape. Inspired by
-[theNetworkChuck/the-burrow](https://github.com/theNetworkChuck/the-burrow), built from scratch on the
-food-planner stack.
+[theNetworkChuck/the-burrow](https://github.com/theNetworkChuck/the-burrow) (MIT), including its look —
+deep-teal ground, cream cards with gold keylines, letter-spaced serif labels, big "doors" along the bottom —
+built from scratch on the food-planner stack.
 
 - **Agenda**: today + the coming week from Google Calendar (per-person colours), birthdays and countdowns
 - **Kids**: morning/evening routines and chores as big tap tiles, progress ring, ⭐ points,
@@ -11,11 +12,12 @@ food-planner stack.
 - **Weather** (Home Assistant or Open-Meteo) and **bin pickups** (Recycle!)
 - **Notes**: finger-drawn or typed sticky notes; **timers** with a full-screen alarm
 - **Huis**: Home Assistant lights/scenes/covers
-- **Kaart**: the house as a magical parchment map ("De Sluipwegwijzer", traced from the building plans): candles per light (tap to toggle), TVs, footprints where motion/occupancy sensors fire, open doors/windows, room temperature, who's home (`person.*`). Deep link: `/?view=map`
-- **Photos**: Immich "on this day" + screensaver slideshow
+- **Kaart**: the house as a magical parchment map ("De Sluipwegwijzer", traced from the building plans): candles per light (tap to toggle), TVs, footprints where motion/occupancy sensors fire, open doors/windows, room temperature, who's home (`person.*`). The HET HUIS door opens it. Deep link: `/?view=map`
+- **Photos**: Immich "on this day" polaroid on the board
 - **Vraag**: type (or dictate) a question on the tablet; Hermes researches it asynchronously, answers stay in a thread you can follow up on
 - **Hermes**: writes a daily brief shown on the board and can add events, chores, countdowns ([docs/hermes.md](docs/hermes.md))
-- Idle → photo screensaver; 22:00–06:30 → dimmed clock
+- Idle → *Het Goovaerts Dagblad*, a newspaper front page (album photo, the day ahead, dinner, countdown,
+  chore report); 22:00–06:30 → dimmed clock. `/?view=dagblad` opens it directly
 
 Parents manage everything on the wall under **Ouders** (PIN).
 
@@ -58,14 +60,13 @@ All integrations are optional; unconfigured ones show demo data (`DEMO_MODE=off`
 | `GOOGLE_CALENDARS` | `calendarId\|Label\|#color;…` — first one receives new events |
 | `HA_URL`, `HA_TOKEN` | Home Assistant + long-lived token |
 | `HA_ENTITIES` | `light.keuken=Keuken,scene.film=Filmavond,…` shown under Huis; unset = lights and scenes (max 24), never garage/gate/door; covers only when listed |
-| `HA_MAP_AREAS` | Kaart: HA areas are matched to plan rooms by name (keuken, living, badkamer, …); override or add with `area_id=room_id,…` (room ids in `src/integrations/house-map.ts`, e.g. `kamer_lisa=kamer1`), `area_id=-` hides one. Unmatched areas with lights show under "Buiten de muren" |
 | `HA_WEATHER_ENTITY` | e.g. `weather.forecast_home`; unset = first `weather.*` entity. Without HA: `WEATHER_LAT`/`WEATHER_LON` via Open-Meteo |
 | `RECYCLE_POSTCODE`, `RECYCLE_STREET`, `RECYCLE_HOUSENUMBER` | bin calendar |
 | `FOOD_PLANNER_URL` | food-planner base URL (cluster-internal is fine; images are proxied) |
 | `HERMES_URL`, `HERMES_API_KEY` | "Vraag" screen: Hermes API server (`API_SERVER_*` in `~/.hermes/.env`, port 8642) |
 | `STT_API_KEY` (+ `STT_URL`, `STT_MODEL`) | 🎤 talk to Hermes: speech-to-text, any OpenAI-compatible `/audio/transcriptions`. Default Groq (`https://api.groq.com/openai/v1`, `whisper-large-v3-turbo`); OpenAI or a local speaches server work too (`STT_URL` without key) |
 | `TTS_URL` (+ `TTS_API_KEY`, `TTS_MODEL`, `TTS_VOICE`) | optional server voice for spoken answers (OpenAI-compatible `/audio/speech`); unset = the tablet's own Android voice via Fully Kiosk |
-| `IMMICH_URL`, `IMMICH_API_KEY`, `IMMICH_ALBUM_ID` | photos; album limits the screensaver |
+| `IMMICH_URL`, `IMMICH_API_KEY`, `IMMICH_ALBUM_ID` | photos; album limits the newspaper's photos |
 
 ### Google Calendar
 

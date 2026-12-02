@@ -633,6 +633,7 @@ async function adminSettings() {
     <div class="actions"><button type="button" class="btn primary" data-action="save-pin">PIN wijzigen</button></div></form>
   <form class="form" id="event-form"><label>Nieuwe afspraak<input name="title" placeholder="Wat?"></label><label>Datum<input name="date" type="date" value="${localDate()}"></label>
     <label>Uur (leeg = hele dag)<input name="time" type="time"></label>
+    ${s?.calendars?.length > 1 ? `<label>Voor wie?<select name="calendar">${s.calendars.map((c) => `<option value="${esc(c.label)}">${esc(c.label)}</option>`).join("")}</select></label>` : ""}
     <div class="actions"><button type="button" class="btn primary" data-action="add-event" ${s?.integrations.calendar ? "" : "disabled"}>📅 Toevoegen</button></div></form>
   <p><button class="btn" data-action="reload">🔄 Herladen</button></p>`;
 }

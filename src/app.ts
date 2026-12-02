@@ -479,6 +479,7 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
     const { people, shared } = peopleToday(store, date);
     send(res, 200, {
       date, calendar, weather, bins, meals,
+      calendars: integ.calendar?.calendars.map((c) => c.label) ?? [],
       people: people.map((p) => ({
         name: p.name, role: p.role, points: p.points,
         choresOpen: p.chores.filter((c) => !c.done).map((c) => c.title),
@@ -513,7 +514,10 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
     const title = str(body.title, 200);
     if (!title || !isDate(body.date)) throw new HttpError(400, "title and date (YYYY-MM-DD) required");
     const time = /^\d{2}:\d{2}$/.test(String(body.time ?? "")) ? String(body.time) : null;
-    const ev = await integ.calendar.addEvent({ title, date: body.date, time, durationMin: Number(body.durationMin) || 60, calendar: str(body.calendar, 200) || undefined });
+    const calendar = str(body.calendar, 200) || undefined;
+    const cal = integ.calendar.pick(calendar);
+    if (!cal) throw new HttpError(400, `Onbekende agenda "${calendar}". Kies uit: ${integ.calendar.calendars.map((c) => c.label).join(", ")}`);
+    const ev = await integ.calendar.addEvent({ title, date: body.date, time, durationMin: Number(body.durationMin) || 60, calendar: cal.id });
     cache.clear("calendar:");
     send(res, 201, ev);
   });

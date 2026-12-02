@@ -122,8 +122,16 @@ export class GoogleCalendar {
     return lists.flat().sort((a, b) => a.start.localeCompare(b.start));
   }
 
+  /** Calendar by label (case-insensitive) or ID; no name = the first one. Unknown name = undefined, never a silent default. */
+  pick(name?: string): CalendarDef | undefined {
+    const n = name?.trim().toLowerCase();
+    if (!n) return this.calendars[0];
+    return this.calendars.find((c) => c.id.toLowerCase() === n || c.label.toLowerCase() === n);
+  }
+
   async addEvent(input: { title: string; date: string; time?: string | null; durationMin?: number; calendar?: string }): Promise<CalEvent> {
-    const cal = this.calendars.find((c) => c.id === input.calendar || c.label === input.calendar) ?? this.calendars[0];
+    const cal = this.pick(input.calendar);
+    if (!cal) throw new Error(`Unknown calendar: ${input.calendar}`);
     const body: Record<string, unknown> = { summary: input.title };
     if (input.time) {
       const start = `${input.date}T${input.time}:00`;

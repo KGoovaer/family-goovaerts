@@ -26,7 +26,9 @@ Answer from it; fields with `demo: true` are sample data, say so.
 
 ## Writing (JSON bodies, Content-Type: application/json)
 
-- Agenda: `POST /api/calendar/events` `{"title","date":"YYYY-MM-DD","time":"HH:MM","durationMin":60,"calendar":"Gezin"}`; omit time for all-day.
+- Agenda: `POST /api/calendar/events` `{"title","date":"YYYY-MM-DD","time":"HH:MM","durationMin":60,"calendar":"<name>"}`; omit time for all-day.
+  `calendar` is one of `summary.calendars` (one per person, e.g. a kid's name): pick the person the event is for;
+  omit it for the default (first) calendar. An unknown name returns 400 with the valid names; retry with one of those.
 - Note on the wall: `POST /api/notes` `{"text","author":"Hermes"}`.
 - Timer: `POST /api/timers` `{"label","minutes"}`.
 - Points: `POST /api/members/{id}/points` `{"delta","reason"}`; ids from `GET /api/board` → `people`.

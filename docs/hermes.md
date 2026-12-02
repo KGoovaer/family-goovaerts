@@ -15,7 +15,7 @@ chores/routines and points, countdowns, text notes, pending reward requests. Fee
 | What | Call |
 |---|---|
 | Daily brief in the header | `POST /api/brief {"text": "…", "source": "hermes"}` (max 2000 chars; keep it to ~2 lines) |
-| Calendar event | `POST /api/calendar/events {"title", "date": "YYYY-MM-DD", "time": "HH:MM"?, "durationMin"?, "calendar": "Label"?}` |
+| Calendar event | `POST /api/calendar/events {"title", "date": "YYYY-MM-DD", "time": "HH:MM"?, "durationMin"?, "calendar": "Label"?}`; labels in `summary.calendars`, unknown → 400 |
 | Note on the board | `POST /api/notes {"text", "author": "Hermes", "color": "#d6e9ff"}` |
 | Timer | `POST /api/timers {"label", "minutes"}` |
 | Bonus/correction points | `POST /api/members/:id/points {"delta", "reason"}` |

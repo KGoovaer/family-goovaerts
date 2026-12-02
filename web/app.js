@@ -810,7 +810,7 @@ const ACTIONS = {
     for (const e of food.shop.extras.filter((x) => x.checked)) await api("DELETE", `/api/food/shopping/extras/${e.id}`);
     refresh("meals", "/api/meals", renderDinner); loadFood();
   },
-  async "shop-send"(b) { const r = await api("POST", `/api/food/shopping/${b.dataset.to}`, { week: food.week }); toast(`✅ ${r.sent} items verstuurd`); },
+  async "shop-send"(b) { const r = await api("POST", `/api/food/shopping/${b.dataset.to}`, { week: food.week }); toast(`✅ ${r.sent} items verstuurd${r.skipped ? ` · ${r.skipped} zonder AH-product overgeslagen` : ""}`); },
   "ask-idea": (b) => { $("#ask-q").value = b.dataset.q; $("#ask-q").focus(); },
   "ask-follow": (b) => {
     askThread = Number(b.dataset.id);

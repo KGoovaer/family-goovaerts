@@ -291,7 +291,7 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
 
   const FOOD_ROUTES: [string, RegExp][] = [
     ["GET", /^\/api\/(status|plan|shopping|recipes\/\d+|hellofresh\/box)$/],
-    ["POST", /^\/api\/(plan|shopping\/extras|shopping\/bring|shopping\/ah|hellofresh\/sync)$/],
+    ["POST", /^\/api\/(plan|shopping\/extras|shopping\/bring|hellofresh\/sync)$/],
     ["PUT", /^\/api\/(plan\/\d+|shopping\/check|shopping\/extras\/\d+)$/],
     ["DELETE", /^\/api\/(plan\/\d+|shopping\/extras\/\d+)$/],
   ];
@@ -317,6 +317,21 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
     if (saved.status >= 300) throw new HttpError(502, (saved.body as any)?.error ?? "Opslaan mislukt");
     cache.clear("food:");
     send(res, 201, saved.body);
+  });
+
+  /** One tap to Albert Heijn: take the planner's proposed product + packs per line and send them all. */
+  r.on("POST", "/api/food/shopping/ah", async (req, res) => {
+    const food = needFood();
+    const body = await readJson(req);
+    const week = encodeURIComponent(str(body.week, 10));
+    const proposal = await food.call("GET", `/api/ah/basket?week=${week}`);
+    if (proposal.status >= 300) throw new HttpError(502, (proposal.body as any)?.error ?? "AH-voorstel mislukt");
+    const lines = ((proposal.body as any)?.lines ?? []) as { key: string; product: unknown; quantity: number }[];
+    const ready = lines.filter((l) => l.product && l.quantity > 0).map(({ key, product, quantity }) => ({ key, product, quantity }));
+    if (!ready.length) return send(res, 200, { sent: 0, skipped: lines.length });
+    const out = await food.call("POST", "/api/ah/basket", { lines: ready });
+    if (out.status >= 300) throw new HttpError(502, (out.body as any)?.error ?? "Versturen naar AH mislukt");
+    send(res, 200, { sent: ready.length, skipped: lines.length - ready.length });
   });
 
   for (const method of ["GET", "POST", "PUT", "DELETE"]) {

@@ -5,6 +5,9 @@ import { calendarId, parseCalendars, toEvent, GoogleCalendar } from "../src/inte
 import { parseCollections } from "../src/integrations/recycle.ts";
 import { wmoToCondition } from "../src/integrations/weather.ts";
 import { parseEntities } from "../src/integrations/home-assistant.ts";
+import { Immich } from "../src/integrations/immich.ts";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 
 test("calendar config: id|label|color; separated by ;", () => {
   assert.deepEqual(parseCalendars("a@gmail.com|Papa|#3d6fb6; fam@group.calendar.google.com|Gezin"), [
@@ -122,4 +125,23 @@ test("a broken integration config doesn't stop the app", async () => {
 test("calendar ID from embed URL", () => {
   assert.equal(calendarId("https://calendar.google.com/calendar/embed?src=me%40gmail.com&ctz=Europe%2FBrussels"), "me@gmail.com");
   assert.equal(calendarId("fam@group.calendar.google.com"), "fam@group.calendar.google.com");
+});
+
+test("on this day asks Immich for a plain date (v3 rejects a timestamp)", async () => {
+  const server = createServer((req, res) => {
+    const forParam = new URL(req.url!, "http://x").searchParams.get("for") ?? "";
+    res.setHeader("Content-Type", "application/json");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(forParam)) {
+      res.statusCode = 400;
+      return res.end(JSON.stringify({ message: "Validation failed" }));
+    }
+    res.end(JSON.stringify([{ type: "on_this_day", data: { year: 2022 }, assets: [{ id: "a1", type: "IMAGE", localDateTime: "2022-12-02T10:00:00" }] }]));
+  });
+  await new Promise<void>((r) => server.listen(0, r));
+  try {
+    const im = new Immich(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, "key", null);
+    assert.deepEqual(await im.onThisDay("2026-12-02"), [{ id: "a1", date: "2022-12-02", yearsAgo: 4 }]);
+  } finally {
+    server.close();
+  }
 });

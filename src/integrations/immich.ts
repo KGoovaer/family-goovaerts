@@ -32,9 +32,10 @@ export class Immich {
     return res.json();
   }
 
-  async onThisDay(): Promise<Photo[]> {
-    const memories = (await this.api(`/api/memories?for=${encodeURIComponent(new Date().toISOString())}`)) as any[];
-    const year = new Date().getFullYear();
+  /** `date` is the local day (YYYY-MM-DD): Immich v3 rejects a full timestamp in `for`. */
+  async onThisDay(date: string): Promise<Photo[]> {
+    const memories = (await this.api(`/api/memories?for=${encodeURIComponent(date)}`)) as any[];
+    const year = Number(date.slice(0, 4));
     return memories
       .filter((m) => m.type === "on_this_day")
       .flatMap((m) =>

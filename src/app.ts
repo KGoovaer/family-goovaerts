@@ -355,7 +355,7 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
 
   r.on("GET", "/api/photos/today", async (_req, res) => {
     const im = integ.immich;
-    send(res, 200, await upstream(`photos:today:${today()}`, 3600_000, im && (() => im.onThisDay()), () => []));
+    send(res, 200, await upstream(`photos:today:${today()}`, 3600_000, im && (() => im.onThisDay(today())), () => []));
   });
 
   r.on("GET", "/api/photos/random", async (_req, res) => {

@@ -181,6 +181,8 @@ function renderDinner() {
   const today = localDate();
   const tonight = m?.meals.find((x) => x.date === today);
   const tomorrow = m?.meals.find((x) => x.date === addDays(today, 1));
+  $("#dinner").dataset.action = "open";
+  $("#dinner").dataset.view = "food";
   $("#dinner").innerHTML = `
     ${tonight?.image ? `<img src="${esc(tonight.image)}" alt="">` : `<div class="ph">🍽️</div>`}
     <div><div class="lbl">Vanavond eten we</div><div class="ttl">${esc(tonight?.title ?? "Nog niet gepland")}</div>
@@ -260,7 +262,7 @@ function confetti(x, y) {
 }
 
 function renderAll() {
-  renderBrief(); renderAgenda(); renderPeople(); renderDinner(); renderMemory(); renderNotes(); renderTimers();
+  renderAskBadge(); renderBrief(); renderAgenda(); renderPeople(); renderDinner(); renderMemory(); renderNotes(); renderTimers();
   if (state.view) renderView();
 }
 
@@ -275,6 +277,8 @@ const VIEWS = {
   rewards: { title: "Beloningen", render: viewRewards },
   person: { title: "", render: viewPerson },
   admin: { title: "Ouders", render: viewAdmin },
+  ask: { title: "Vraag het Hermes", render: viewAsk },
+  food: { title: "Eten", render: viewFood },
 };
 
 function open(view, arg = null) {
@@ -285,6 +289,7 @@ function open(view, arg = null) {
   document.querySelectorAll(".dock button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   renderView(true);
   if (view === "house") pollHouse();
+  if (view === "ask") pollAsk();
 }
 
 function close() {
@@ -298,7 +303,7 @@ function close() {
 function renderView(first = false) {
   const v = VIEWS[state.view];
   if (!v) return;
-  if (!first && ["notes", "admin", "timers"].includes(state.view) && $("#sheet-body").dataset.static) return;
+  if (!first && ["notes", "admin", "timers", "ask", "food"].includes(state.view) && $("#sheet-body").dataset.static) return;
   $("#sheet-title").textContent = v.title;
   v.render($("#sheet-body"));
 }
@@ -537,9 +542,273 @@ async function adminSettings() {
   <p><button class="btn" data-action="reload">🔄 Herladen</button></p>`;
 }
 
+// ---------- eten (food-planner) ----------
+
+const FOOD_FILTERS = [["kids", "🧒 Kindvriendelijk"], ["quick", "⚡ ≤ 30 min"], ["easy", "👌 Makkelijk"], ["veggie", "🥦 Veggie"], ["fish", "🐟 Vis"], ["healthy", "💚 Gezond"], ["favorite", "⭐ Favoriet"], ["hellofresh", "📦 HelloFresh"], ["dessert", "🍰 Dessert"]];
+const QUICK_NOTES = ["🍕 Pizza-avond", "🍽️ Uit eten", "🥡 Restjes", "🍟 Frietjes"];
+const food = { mode: "week", week: null, plan: null, shop: null, status: null, recipe: null, servings: 4, done: new Set(), pick: null };
+const foodImg = (p) => (p ? (p.startsWith("/images/") ? `/api/meals/image?path=${encodeURIComponent(p)}` : p) : null);
+const mondayOf = (date) => { const d = new Date(date + "T12:00:00"); return addDays(date, -((d.getDay() + 6) % 7)); };
+const fmtQty = (q) => (q == null ? "" : Number.isInteger(q) ? String(q) : q < 1 && [0.25, 0.5, 0.75].includes(Math.round(q * 4) / 4) ? { 0.25: "¼", 0.5: "½", 0.75: "¾" }[Math.round(q * 4) / 4] : String(Math.round(q * 10) / 10).replace(".", ","));
+
+function viewFood(el) {
+  el.dataset.static = "1";
+  if (!food.week) food.week = mondayOf(localDate());
+  el.innerHTML = `<div id="food"></div>`;
+  loadFood();
+}
+
+async function loadFood() {
+  try {
+    if (food.mode === "shop") food.shop = await get(`/api/food/shopping?week=${food.week}`);
+    else food.plan = await get(`/api/food/plan?start=${food.week}`);
+    food.status ??= await get("/api/food/status").catch(() => ({}));
+    renderFood();
+  } catch (e) {
+    $("#food").innerHTML = `<p class="empty">${esc(e.message)}</p>`;
+  }
+}
+
+function foodTabs() {
+  const range = `${dayName(food.week, { day: "numeric", month: "short" })} – ${dayName(addDays(food.week, 6), { day: "numeric", month: "short" })}`;
+  return `<div class="food-bar"><div class="tabs">
+      <button class="chip ${food.mode === "week" ? "on" : ""}" data-action="food-mode" data-mode="week">📅 Weekmenu</button>
+      <button class="chip ${food.mode === "shop" ? "on" : ""}" data-action="food-mode" data-mode="shop">🛒 Boodschappen</button></div>
+    <div class="food-nav"><button class="chip" data-action="food-week" data-d="-7">◀</button><b>${esc(range)}</b><button class="chip" data-action="food-week" data-d="7">▶</button></div></div>`;
+}
+
+function renderFood() {
+  const el = $("#food");
+  if (!el) return;
+  if (food.mode === "pick") return renderPick(el);
+  if (food.mode === "recipe") return renderRecipe(el);
+  if (food.mode === "shop") return renderShop(el);
+  const entries = food.plan?.entries ?? [];
+  const today = localDate();
+  el.innerHTML = foodTabs() + `<div class="food-week">${Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(food.week, i);
+    const list = entries.filter((e) => e.date === date);
+    return `<div class="fd ${date === today ? "today" : ""} ${date < today ? "past" : ""}">
+      <div class="day-head ${date === today ? "today" : ""}">${esc(dayName(date, { weekday: "short", day: "numeric" }))}</div>
+      ${list.map((e) => `<div class="fd-meal">
+          <button class="fd-main" ${e.recipe ? `data-action="food-recipe" data-id="${e.recipe.id}" data-servings="${e.servings}"` : "disabled"}>
+            ${e.recipe?.image ? `<img src="${esc(foodImg(e.recipe.image))}" alt="" loading="lazy">` : `<div class="ph">${e.recipe ? "🍽️" : "📝"}</div>`}
+            <span>${esc(e.recipe?.title ?? e.note)}</span>${e.recipe?.totalMinutes ? `<small>⏱ ${e.recipe.totalMinutes} min · ${e.servings} p.</small>` : ""}</button>
+          <div class="fd-tools"><button class="chip" data-action="food-pick" data-date="${date}" data-entry="${e.id}">✎</button><button class="chip" data-action="food-unplan" data-entry="${e.id}">🗑</button></div>
+        </div>`).join("")}
+      <button class="fd-add" data-action="food-pick" data-date="${date}">＋ ${list.length ? "Nog iets" : "Kies"}</button>
+    </div>`;
+  }).join("")}</div>
+  <div class="food-import"><input id="food-url" placeholder="Plak een receptlink (HelloFresh, Dagelijkse Kost, …) om te importeren"><button class="btn" data-action="food-import">📥 Importeren</button></div>`;
+}
+
+function renderPick(el) {
+  const p = food.pick;
+  el.innerHTML = `<div class="food-bar"><button class="chip" data-action="food-back">◀ Terug</button><b>${esc(dayName(p.date))}</b><span></span></div>
+    <div class="pick-search"><input id="pick-q" placeholder="Zoek op gerecht of ingrediënt…" value="${esc(p.q)}"></div>
+    <div class="ask-ideas">${FOOD_FILTERS.map(([k, l]) => `<button class="chip ${p.filters.includes(k) ? "on" : ""}" data-action="pick-filter" data-f="${k}">${l}</button>`).join("")}</div>
+    <div class="ask-ideas">${QUICK_NOTES.map((n) => `<button class="chip" data-action="pick-note" data-note="${esc(n)}">${esc(n)}</button>`).join("")}</div>
+    <div id="pick-list" class="pick-list"></div>`;
+  $("#pick-q").addEventListener("input", () => { p.q = $("#pick-q").value; clearTimeout(renderPick.t); renderPick.t = setTimeout(loadPick, 250); });
+  loadPick();
+}
+
+async function loadPick() {
+  const p = food.pick;
+  p.list = await get(`/api/food/recipes?q=${encodeURIComponent(p.q)}&filters=${p.filters.join(",")}`).catch((e) => (toast(e.message), []));
+  const box = $("#pick-list");
+  if (!box) return;
+  box.innerHTML = p.list.map((r) => `<button class="pick" data-action="pick-recipe" data-id="${r.id}">
+      ${r.image ? `<img src="${esc(foodImg(r.image))}" alt="" loading="lazy">` : `<div class="ph">🍽️</div>`}
+      <span>${r.favorite ? "⭐ " : ""}${esc(r.title)}</span><small>${r.totalMinutes ? `⏱ ${r.totalMinutes} min` : ""}${r.childFriendly ? " · 🧒" : ""}${r.planned?.next ? ` · gepland ${esc(dayName(r.planned.next, { day: "numeric", month: "short" }))}` : r.planned?.last ? ` · laatst ${esc(dayName(r.planned.last, { day: "numeric", month: "short" }))}` : ""}</small></button>`).join("")
+    || `<p class="empty">Niets gevonden.</p>`;
+}
+
+async function renderRecipe(el) {
+  const r = food.recipe;
+  if (!r) return;
+  const f = r.servings > 0 ? food.servings / r.servings : 1;
+  el.innerHTML = `<div class="food-bar"><button class="chip" data-action="food-back">◀ Terug</button><b>${esc(r.title)}</b><span></span></div>
+    <div class="cook">
+      <div class="cook-side">
+        ${r.image ? `<img src="${esc(foodImg(r.image))}" alt="">` : ""}
+        <div class="servings"><button class="chip" data-action="cook-serv" data-d="-1">−</button><b>${food.servings} personen</b><button class="chip" data-action="cook-serv" data-d="1">＋</button></div>
+        <ul class="cook-ing">${r.ingredients.map((i, n) => `<li class="${food.done.has("i" + n) ? "done" : ""}" data-action="cook-tick" data-k="i${n}"><b>${esc([fmtQty(i.quantity == null ? null : i.quantity * f), i.unit].filter(Boolean).join(" "))}</b> ${esc(i.name)}</li>`).join("")}</ul>
+      </div>
+      <ol class="cook-steps">${r.steps.map((st, n) => `<li class="${food.done.has("s" + n) ? "done" : ""}" data-action="cook-tick" data-k="s${n}">${esc(st)}</li>`).join("")}</ol>
+    </div>`;
+}
+
+function renderShop(el) {
+  const s = food.shop ?? { items: [], pantry: [], extras: [] };
+  const open = s.items.filter((i) => !i.checked).length + s.extras.filter((e) => !e.checked).length;
+  el.innerHTML = foodTabs() + `<div class="shop">
+    <div class="shop-add"><input id="shop-new" placeholder="Iets toevoegen (melk, batterijen, …)"><button class="btn primary" data-action="shop-add">＋</button>
+      ${food.status?.bring ? `<button class="btn" data-action="shop-send" data-to="bring">📲 Naar Bring!</button>` : ""}${food.status?.ah ? `<button class="btn" data-action="shop-send" data-to="ah">🛒 Naar AH</button>` : ""}</div>
+    <p class="empty">${open} te kopen${s.meals ? ` · voor ${s.meals} maaltijden` : ""}</p>
+    <div class="shop-list">
+      ${s.items.map((i) => `<button class="shop-item ${i.checked ? "done" : ""}" data-action="shop-check" data-key="${esc(i.key)}" data-on="${i.checked ? 1 : 0}"><span>${esc(i.name)}</span><small>${esc(i.amountText)}</small></button>`).join("")}
+      ${s.extras.map((e) => `<button class="shop-item ${e.checked ? "done" : ""}" data-action="shop-extra" data-id="${e.id}" data-on="${e.checked ? 1 : 0}"><span>${esc(e.text)}</span><small>extra</small></button>`).join("")}
+    </div>
+    ${s.pantry.length ? `<h2 class="section-title">In de kast? Tik aan wat op is</h2><div class="ask-ideas">${s.pantry.map((i) => `<button class="chip" data-action="shop-need" data-key="${esc(i.key)}">${esc(i.name)}</button>`).join("")}</div>` : ""}
+    ${s.extras.some((e) => e.checked) ? `<p><button class="chip" data-action="shop-clear">🧹 Afgevinkte extra's wissen</button></p>` : ""}
+  </div>`;
+}
+
+async function foodWrite(method, path, body) {
+  await api(method, path, body);
+  refresh("meals", "/api/meals", renderDinner);
+}
+
+// ---------- vraag hermes ----------
+
+const ASK_IDEAS = ["Welke speelkeuken voor een 4-jarige?", "Wat kunnen we dit weekend doen met de kinderen?", "Snel recept met wat we in huis hebben", "Waarom is de lucht blauw? Leg uit voor een kind"];
+let askData = null;
+let askThread = null;
+
+function viewAsk(el) {
+  el.dataset.static = "1";
+  el.innerHTML = `
+    <div class="ask-form">
+      <div id="ask-reply" class="ask-reply" hidden></div>
+      <textarea id="ask-q" rows="2" placeholder="Wat wil je weten? Tik op 🎤 op het toetsenbord om in te spreken."></textarea>
+      <button class="btn primary" data-action="ask">Vraag</button>
+    </div>
+    <div class="ask-ideas">${ASK_IDEAS.map((q) => `<button class="chip" data-action="ask-idea" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+    <div id="ask-list" class="ask-list"></div>`;
+  renderAskList();
+}
+
+const host = (url) => { try { return esc(new URL(url.replace(/&amp;/g, "&")).hostname.replace(/^www\./, "")); } catch { return "link"; } };
+
+function md(text) {
+  const inline = (t) => esc(t)
+    .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (_m, label, url) => `<span class="ask-link">${label}<small>${host(url)}</small></span>`)
+    .replace(/(^|\s)(https?:\/\/[^\s<]+)/g, (_m, sp, url) => `${sp}<span class="ask-link"><small>${host(url)}</small></span>`);
+  let html = "", list = false;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    const item = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)/);
+    if (item) { if (!list) { html += "<ul>"; list = true; } html += `<li>${inline(item[1])}</li>`; continue; }
+    if (list) { html += "</ul>"; list = false; }
+    if (!line || /^\|?[-:| ]+\|?$/.test(line)) continue;
+    const h = line.match(/^#{1,6}\s+(.*)/);
+    html += h ? `<h4>${inline(h[1])}</h4>` : `<p>${inline(line.replace(/^\||\|$/g, "").replace(/\s*\|\s*/g, " · "))}</p>`;
+  }
+  return html + (list ? "</ul>" : "");
+}
+
+function renderAskList() {
+  const box = $("#ask-list");
+  if (!box) return;
+  if (askData && !askData.enabled) { box.innerHTML = `<p class="empty">Hermes is nog niet gekoppeld (HERMES_URL / HERMES_API_KEY).</p>`; return; }
+  const asks = askData?.data ?? [];
+  const threads = asks.filter((a) => !a.thread).map((root) => [root, ...asks.filter((a) => a.thread === root.id).reverse()].sort((a, b) => a.id - b.id));
+  box.innerHTML = threads.map((t) => `<div class="ask-thread">
+      ${t.map((a) => `<div class="ask-q">🙋 ${esc(a.question)}</div>
+        <div class="ask-a ${a.status}">${a.status === "done" ? md(a.answer) : a.status === "failed" ? `⚠️ ${esc(a.error)}` : a.status === "waiting" ? "⏸️ Hermes wacht op goedkeuring (Discord)." : `<span class="dots">Hermes zoekt het uit</span>`}</div>`).join("")}
+      <div class="ask-tools"><small>${esc(new Date(t[0].at).toLocaleString(LOCALE, { weekday: "short", hour: "2-digit", minute: "2-digit" }))}</small>
+        <button class="chip" data-action="ask-follow" data-id="${t[0].id}">↪ Doorvragen</button>
+        <button class="chip" data-action="ask-del" data-id="${t[0].id}">🗑</button></div>
+    </div>`).join("") || `<p class="empty">Nog geen vragen. Stel er een, of tik een voorbeeld aan.</p>`;
+}
+
+async function pollAsk() {
+  if (state.view !== "ask") return;
+  askData = await get("/api/ask").catch(() => askData);
+  if (state.view !== "ask") return;
+  renderAskList();
+  if (askData?.data?.some((a) => !a.seen && (a.status === "done" || a.status === "failed"))) {
+    await api("POST", "/api/ask/seen").catch(() => {});
+    if (state.board?.asks) { state.board.asks.unread = 0; renderAskBadge(); }
+  }
+  clearTimeout(pollAsk.t);
+  pollAsk.t = setTimeout(pollAsk, askData?.data?.some((a) => a.status === "running") ? 3000 : 15000);
+}
+
+function renderAskBadge() {
+  const a = state.board?.asks ?? { running: 0, unread: 0 };
+  const b = $("#ask-badge");
+  b.hidden = !a.unread && !a.running;
+  b.textContent = a.unread || "…";
+  b.classList.toggle("busy", !a.unread && a.running > 0);
+}
+
 // ---------- actions ----------
 
 const ACTIONS = {
+  "food-mode": (b) => { food.mode = b.dataset.mode; loadFood(); },
+  "food-week": (b) => { food.week = addDays(food.week, Number(b.dataset.d)); loadFood(); },
+  "food-back": () => {
+    food.mode = food.mode === "recipe" ? food.back ?? "week" : "week";
+    food.mode === "pick" ? renderFood() : loadFood();
+  },
+  "food-pick": (b) => { food.mode = "pick"; food.pick = { date: b.dataset.date, entry: b.dataset.entry ? Number(b.dataset.entry) : null, q: "", filters: food.pick?.filters ?? [], list: [] }; renderFood(); },
+  "pick-filter": (b) => { const p = food.pick; const f = b.dataset.f; p.filters = p.filters.includes(f) ? p.filters.filter((x) => x !== f) : [...p.filters, f]; b.classList.toggle("on"); loadPick(); },
+  async "pick-recipe"(b) {
+    const p = food.pick;
+    const body = { date: p.date, recipeId: Number(b.dataset.id), note: "" };
+    await foodWrite(p.entry ? "PUT" : "POST", p.entry ? `/api/food/plan/${p.entry}` : "/api/food/plan", body);
+    toast("Ingepland 👍"); food.mode = "week"; loadFood();
+  },
+  async "pick-note"(b) {
+    const p = food.pick;
+    const body = { date: p.date, recipeId: null, note: b.dataset.note };
+    await foodWrite(p.entry ? "PUT" : "POST", p.entry ? `/api/food/plan/${p.entry}` : "/api/food/plan", body);
+    food.mode = "week"; loadFood();
+  },
+  async "food-unplan"(b) { await foodWrite("DELETE", `/api/food/plan/${b.dataset.entry}`); loadFood(); },
+  async "food-recipe"(b) {
+    food.recipe = await get(`/api/food/recipes/${b.dataset.id}`);
+    food.servings = Number(b.dataset.servings) || food.recipe.servings || 4;
+    food.done = new Set(); food.back = food.mode; food.mode = "recipe"; renderFood();
+  },
+  "cook-serv": (b) => { food.servings = Math.max(1, food.servings + Number(b.dataset.d)); renderFood(); },
+  "cook-tick": (b) => { const k = b.dataset.k; food.done.has(k) ? food.done.delete(k) : food.done.add(k); b.classList.toggle("done"); },
+  async "food-import"() {
+    const url = $("#food-url").value.trim();
+    if (!url) return toast("Plak eerst een link");
+    toast("Recept wordt opgehaald…");
+    const r = await api("POST", "/api/food/import", { url });
+    toast(`📥 ${r.title} toegevoegd`); $("#food-url").value = "";
+  },
+  async "shop-check"(b) { await foodWrite("PUT", "/api/food/shopping/check", { week: food.week, key: b.dataset.key, checked: b.dataset.on !== "1" }); loadFood(); },
+  async "shop-need"(b) { await foodWrite("PUT", "/api/food/shopping/check", { week: food.week, key: `need:${b.dataset.key}`, checked: true }); loadFood(); },
+  async "shop-extra"(b) { await foodWrite("PUT", `/api/food/shopping/extras/${b.dataset.id}`, { checked: b.dataset.on !== "1" }); loadFood(); },
+  async "shop-add"() {
+    const text = $("#shop-new").value.trim();
+    if (!text) return;
+    await foodWrite("POST", "/api/food/shopping/extras", { week: food.week, text }); loadFood();
+  },
+  async "shop-clear"() {
+    for (const e of food.shop.extras.filter((x) => x.checked)) await api("DELETE", `/api/food/shopping/extras/${e.id}`);
+    refresh("meals", "/api/meals", renderDinner); loadFood();
+  },
+  async "shop-send"(b) { const r = await api("POST", `/api/food/shopping/${b.dataset.to}`, { week: food.week }); toast(`✅ ${r.sent} items verstuurd`); },
+  "ask-idea": (b) => { $("#ask-q").value = b.dataset.q; $("#ask-q").focus(); },
+  "ask-follow": (b) => {
+    askThread = Number(b.dataset.id);
+    const q = askData?.data?.find((a) => a.id === askThread)?.question ?? "";
+    $("#ask-reply").hidden = false;
+    $("#ask-reply").innerHTML = `↪ Doorvragen op: <b>${esc(q)}</b> <button class="chip" data-action="ask-unfollow">✕</button>`;
+    $("#ask-q").focus();
+  },
+  "ask-unfollow": () => { askThread = null; $("#ask-reply").hidden = true; },
+  async "ask-del"(b) {
+    await api("DELETE", `/api/ask/${b.dataset.id}`);
+    if (askThread === Number(b.dataset.id)) ACTIONS["ask-unfollow"]();
+    pollAsk();
+  },
+  async ask() {
+    const question = $("#ask-q").value.trim();
+    if (!question) return toast("Typ eerst een vraag");
+    await api("POST", "/api/ask", { question, thread: askThread });
+    $("#ask-q").value = "";
+    $("#ask-q").blur();
+    ACTIONS["ask-unfollow"]();
+    pollAsk();
+  },
   home: close,
   close,
   open: (b) => open(b.dataset.view, b.dataset.member ? { member: Number(b.dataset.member) } : null),

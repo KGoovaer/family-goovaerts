@@ -57,6 +57,10 @@ CREATE TABLE IF NOT EXISTS timers (
 CREATE TABLE IF NOT EXISTS brief (
   id INTEGER PRIMARY KEY, text TEXT NOT NULL, source TEXT NOT NULL DEFAULT '', at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS asks (
+  id INTEGER PRIMARY KEY, thread INTEGER, question TEXT NOT NULL, answer TEXT, status TEXT NOT NULL DEFAULT 'running',
+  run_id TEXT, error TEXT, seen INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
@@ -117,6 +121,7 @@ export type Chore = { id: number; title: string; emoji: string; points: number; 
 export type Routine = { id: number; member_id: number; part: "morning" | "evening"; title: string; emoji: string; days: string; sort: number };
 export type Note = { id: number; kind: "text" | "drawing"; text: string; image: string | null; color: string; author: string; at: string };
 export type Timer = { id: number; label: string; ends_at: number; duration_ms: number };
+export type Ask = { id: number; thread: number | null; question: string; answer: string | null; status: "running" | "waiting" | "done" | "failed"; run_id: string | null; error: string | null; seen: number; at: string };
 
 /** Seed roster used when DATA_DIR/family.json is absent. Real names stay out of git. */
 const DEFAULT_FAMILY = [
@@ -358,6 +363,39 @@ export class Store {
   setBrief(text: string, source: string): void {
     this.db.prepare("INSERT INTO brief (text, source, at) VALUES (?, ?, ?)").run(text, source, now());
     this.db.prepare("DELETE FROM brief WHERE id NOT IN (SELECT id FROM brief ORDER BY id DESC LIMIT 30)").run();
+  }
+
+  // --- asks (Vraag Hermes); a follow-up's thread is the id of the first question ---
+
+  asks(limit = 60): Ask[] {
+    return this.db.prepare("SELECT * FROM asks ORDER BY id DESC LIMIT ?").all(limit) as Ask[];
+  }
+
+  ask(id: number): Ask | undefined {
+    return this.db.prepare("SELECT * FROM asks WHERE id = ?").get(id) as Ask | undefined;
+  }
+
+  thread(threadId: number): Ask[] {
+    return this.db.prepare("SELECT * FROM asks WHERE id = ? OR thread = ? ORDER BY id").all(threadId, threadId) as Ask[];
+  }
+
+  addAsk(question: string, thread: number | null): Ask {
+    const r = this.db.prepare("INSERT INTO asks (thread, question, at) VALUES (?, ?, ?)").run(thread, question, now());
+    return this.ask(Number(r.lastInsertRowid))!;
+  }
+
+  updateAsk(id: number, f: Partial<Pick<Ask, "answer" | "status" | "run_id" | "error">>): void {
+    const keys = Object.keys(f) as (keyof typeof f)[];
+    if (!keys.length) return;
+    this.db.prepare(`UPDATE asks SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`).run(...keys.map((k) => f[k] ?? null), id);
+  }
+
+  markAsksSeen(): void {
+    this.db.prepare("UPDATE asks SET seen = 1 WHERE status IN ('done', 'failed')").run();
+  }
+
+  removeThread(threadId: number): void {
+    this.db.prepare("DELETE FROM asks WHERE id = ? OR thread = ?").run(threadId, threadId);
   }
 
   // --- settings ---

@@ -16,8 +16,9 @@ import { isDate, today, TZ } from "./dates.ts";
 import { GoogleCalendar, demoEvents } from "./integrations/google-calendar.ts";
 import { HomeAssistant, demoDevices } from "./integrations/home-assistant.ts";
 import { Immich, isAssetId } from "./integrations/immich.ts";
-import { FoodPlanner, demoMeals } from "./integrations/food-planner.ts";
+import { FoodPlanner, demoMeals, pickRecipes } from "./integrations/food-planner.ts";
 import { Recycle, demoPickups } from "./integrations/recycle.ts";
+import { Hermes, type Turn } from "./integrations/hermes.ts";
 import { demoWeather, haWeather, openMeteo, type Weather } from "./integrations/weather.ts";
 
 const WEB_DIR = fileURLToPath(new URL("../web/", import.meta.url));
@@ -28,6 +29,7 @@ export type Integrations = {
   immich: Immich | null;
   food: FoodPlanner | null;
   recycle: Recycle | null;
+  hermes: Hermes | null;
   weather: { haEntity: string | null; lat: string | null; lon: string | null };
 };
 
@@ -49,6 +51,7 @@ export function integrationsFromEnv(env = process.env): Integrations {
     immich: attempt("immich", () => Immich.fromEnv(env)),
     food: attempt("food planner", () => FoodPlanner.fromEnv(env)),
     recycle: attempt("recycle", () => Recycle.fromEnv(env)),
+    hermes: attempt("hermes", () => Hermes.fromEnv(env)),
     weather: { haEntity: env.HA_WEATHER_ENTITY || null, lat: env.WEATHER_LAT || null, lon: env.WEATHER_LON || null },
   };
 }
@@ -93,7 +96,7 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
     send(res, 200, {
       today: today(), tz: TZ, demo,
       integrations: {
-        calendar: Boolean(integ.calendar), homeAssistant: Boolean(integ.ha), immich: Boolean(integ.immich), foodPlanner: Boolean(integ.food), recycle: Boolean(integ.recycle),
+        calendar: Boolean(integ.calendar), homeAssistant: Boolean(integ.ha), immich: Boolean(integ.immich), foodPlanner: Boolean(integ.food), recycle: Boolean(integ.recycle), hermes: Boolean(integ.hermes),
         weather: integ.ha ? "home-assistant" : integ.weather.lat ? "open-meteo" : "none",
       },
       calendars: integ.calendar?.calendars.map((c) => ({ label: c.label, color: c.color })) ?? [],
@@ -113,8 +116,79 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
       timers: store.timers(),
       brief: store.brief(),
       pendingRewards: store.redemptions("pending").length,
+      asks: await askCounts(),
       now: Date.now(),
     });
+  });
+
+  // --- wall: Vraag Hermes ---
+
+  let askPoll: Promise<void> | null = null;
+  let askPolledAt = 0;
+  /** Polls Hermes for unfinished questions, at most every 3 s however many tablets ask. */
+  function refreshAsks(): Promise<void> {
+    if (!integ.hermes || askPoll || Date.now() - askPolledAt < 3000) return askPoll ?? Promise.resolve();
+    const hermes = integ.hermes;
+    askPoll = (async () => {
+      for (const a of store.asks().filter((a) => (a.status === "running" || a.status === "waiting") && a.run_id)) {
+        try {
+          const st = await hermes.poll(a.run_id!);
+          if (st.status !== a.status || st.answer) store.updateAsk(a.id, { status: st.status, answer: st.answer, error: st.error });
+        } catch (err) {
+          console.error(`hermes poll: ${(err as Error).message}`);
+        }
+      }
+    })().finally(() => {
+      askPoll = null;
+      askPolledAt = Date.now();
+    });
+    return askPoll;
+  }
+
+  async function askCounts() {
+    await refreshAsks();
+    const asks = store.asks();
+    return {
+      running: asks.filter((a) => a.status === "running" || a.status === "waiting").length,
+      unread: asks.filter((a) => !a.seen && (a.status === "done" || a.status === "failed")).length,
+    };
+  }
+
+  r.on("GET", "/api/ask", async (_req, res) => {
+    await refreshAsks();
+    send(res, 200, { enabled: Boolean(integ.hermes), data: store.asks() });
+  });
+
+  r.on("POST", "/api/ask", async (req, res) => {
+    if (!integ.hermes) throw new HttpError(503, "Hermes is niet gekoppeld (HERMES_URL / HERMES_API_KEY)");
+    const body = await readJson(req);
+    const question = str(body.question, 2000);
+    if (!question) throw new HttpError(400, "Lege vraag");
+    const root = body.thread == null ? null : store.ask(id(String(body.thread)));
+    if (body.thread != null && !root) throw new HttpError(404, "Vraag niet gevonden");
+    const threadId = root ? (root.thread ?? root.id) : null;
+    const history: Turn[] = threadId
+      ? store.thread(threadId).filter((a) => a.answer).flatMap((a): Turn[] => [{ role: "user", content: a.question }, { role: "assistant", content: a.answer! }])
+      : [];
+    const ask = store.addAsk(question, threadId);
+    try {
+      store.updateAsk(ask.id, { run_id: await integ.hermes.start(question, history) });
+    } catch (err) {
+      console.error(`hermes start: ${(err as Error).message}`);
+      store.updateAsk(ask.id, { status: "failed", error: "Hermes is niet bereikbaar. Probeer later opnieuw." });
+    }
+    send(res, 202, store.ask(ask.id));
+  });
+
+  r.on("POST", "/api/ask/seen", async (_req, res) => {
+    store.markAsksSeen();
+    send(res, 200, { ok: true });
+  });
+
+  r.on("DELETE", "/api/ask/:id", async (_req, res, [aid]) => {
+    const a = store.ask(id(aid));
+    if (a) store.removeThread(a.thread ?? a.id);
+    send(res, 200, { ok: true });
   });
 
   r.on("POST", "/api/chores/:id/done", async (req, res, [cid]) => {
@@ -212,6 +286,49 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
     const f = integ.food;
     send(res, 200, await upstream(`meals:${today()}`, 10 * 60_000, f && (() => f.week()), demoMeals));
   });
+
+  // --- wall: food-planner control (proxied; the planner itself has no auth and sits on the internal gateway) ---
+
+  const FOOD_ROUTES: [string, RegExp][] = [
+    ["GET", /^\/api\/(status|plan|shopping|recipes\/\d+)$/],
+    ["POST", /^\/api\/(plan|shopping\/extras|shopping\/bring|shopping\/ah)$/],
+    ["PUT", /^\/api\/(plan\/\d+|shopping\/check|shopping\/extras\/\d+)$/],
+    ["DELETE", /^\/api\/(plan\/\d+|shopping\/extras\/\d+)$/],
+  ];
+  const needFood = () => {
+    if (!integ.food) throw new HttpError(503, "food-planner is niet gekoppeld (FOOD_PLANNER_URL)");
+    return integ.food;
+  };
+
+  r.on("GET", "/api/food/recipes", async (_req, res, _p, url) => {
+    const food = needFood();
+    const all = await cache.get("food:recipes", 5 * 60_000, () => food.recipes());
+    const filters = (url.searchParams.get("filters") ?? "").split(",").filter(Boolean);
+    send(res, 200, pickRecipes(all, url.searchParams.get("q") ?? "", filters));
+  });
+
+  /** Recipe link (HelloFresh, Dagelijkse Kost, ...): the planner scrapes it, then it's saved as-is. */
+  r.on("POST", "/api/food/import", async (req, res) => {
+    const food = needFood();
+    const body = await readJson(req);
+    const draft = await food.call("POST", "/api/import/url", { url: str(body.url, 2000) });
+    if (draft.status >= 300) throw new HttpError(draft.status === 400 ? 400 : 502, (draft.body as any)?.error ?? "Importeren mislukt");
+    const saved = await food.call("POST", "/api/recipes", draft.body);
+    if (saved.status >= 300) throw new HttpError(502, (saved.body as any)?.error ?? "Opslaan mislukt");
+    cache.clear("food:");
+    send(res, 201, saved.body);
+  });
+
+  for (const method of ["GET", "POST", "PUT", "DELETE"]) {
+    r.on(method, "/api/food/.+", async (req, res, _p, url) => {
+      const food = needFood();
+      const path = "/api/" + url.pathname.slice("/api/food/".length);
+      if (!FOOD_ROUTES.some(([m, re]) => m === method && re.test(path))) throw new HttpError(404, "Not found");
+      const out = await food.call(method, path + url.search, method === "GET" || method === "DELETE" ? undefined : await readJson(req));
+      if (method !== "GET") cache.clear("meals:");
+      send(res, out.status, out.body);
+    });
+  }
 
   r.on("GET", "/api/meals/image", async (_req, res, _p, url) => {
     if (!integ.food) throw new HttpError(404, "Not found");

@@ -4,6 +4,10 @@
 import { addDays, today } from "../dates.ts";
 
 export type Meal = { date: string; title: string; image: string | null; note: string; minutes: number | null };
+export type RecipeCard = {
+  id: number; title: string; image: string | null; totalMinutes: number | null; course: string; proteins: string[];
+  childFriendly: boolean; easy: boolean; healthy: boolean; favorite: boolean; planned: { count: number; last: string | null; next: string | null } | null; tags: string[]; search: string;
+};
 export type Meals = { meals: Meal[]; shoppingOpen: number | null; url: string | null };
 
 export class FoodPlanner {
@@ -45,6 +49,27 @@ export class FoodPlanner {
     return { meals, shoppingOpen, url: process.env.FOOD_PLANNER_PUBLIC_URL ?? null };
   }
 
+  /** Forwards a call to the planner's API; returns its status and JSON body. */
+  async call(method: string, path: string, body?: unknown): Promise<{ status: number; body: unknown }> {
+    const res = await fetch(this.base + path, {
+      method,
+      headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(method === "POST" && path.startsWith("/api/import") ? 90_000 : 15_000),
+    });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  }
+
+  /** Slim recipe list for the wall's picker (the full list carries every ingredient name). */
+  async recipes(): Promise<RecipeCard[]> {
+    const all = (await this.json("/api/recipes")) as any[];
+    return all.map((r) => ({
+      id: r.id, title: r.title, image: r.image, totalMinutes: r.totalMinutes, course: r.course, proteins: r.proteins ?? [],
+      childFriendly: Boolean(r.childFriendly), easy: Boolean(r.easy), healthy: Boolean(r.healthy), favorite: Boolean(r.favorite),
+      planned: r.planned ?? null, tags: r.tags ?? [], search: `${r.title} ${(r.tags ?? []).join(" ")} ${r.ingredientNames ?? ""}`.toLowerCase(),
+    }));
+  }
+
   /** Recipe images live under /images/ on the planner; proxied so the tablet only talks to this app. */
   async image(path: string): Promise<Response> {
     if (!/^\/images\/[\w.-]+$/.test(path)) throw new Error("bad image path");
@@ -56,4 +81,27 @@ export function demoMeals(): Meals {
   const t = today();
   const titles = ["Spaghetti bolognese", "Vispannetje met puree", "Kip curry met rijst", "Soep met brood", "Pizza-avond", "Stoofvlees met frietjes", "Wokgroenten met noedels"];
   return { meals: titles.map((title, i) => ({ date: addDays(t, i), title, image: null, note: "", minutes: 20 + ((i * 15) % 60) })), shoppingOpen: 12, url: null };
+}
+
+const FILTERS: Record<string, (r: RecipeCard) => boolean> = {
+  kids: (r) => r.childFriendly,
+  quick: (r) => r.totalMinutes != null && r.totalMinutes <= 30,
+  easy: (r) => r.easy,
+  veggie: (r) => r.proteins.includes("vegetarian"),
+  fish: (r) => r.proteins.includes("fish") || r.proteins.includes("seafood"),
+  healthy: (r) => r.healthy,
+  favorite: (r) => r.favorite,
+  hellofresh: (r) => r.tags.some((t) => /hellofresh/i.test(t)),
+};
+
+/** Picker search: every word must match title, tags or ingredients; mains first, favourites and "not cooked lately" on top. */
+export function pickRecipes(all: RecipeCard[], q: string, filters: string[], limit = 60) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return all
+    .filter((r) => (filters.includes("dessert") ? r.course === "dessert" : r.course !== "dessert"))
+    .filter((r) => filters.every((f) => !FILTERS[f] || FILTERS[f](r)))
+    .filter((r) => words.every((w) => r.search.includes(w)))
+    .sort((a, b) => Number(b.favorite) - Number(a.favorite) || (a.planned?.last ?? "").localeCompare(b.planned?.last ?? "") || a.title.localeCompare(b.title, "nl"))
+    .slice(0, limit)
+    .map(({ search: _s, tags: _t, ...r }) => r);
 }

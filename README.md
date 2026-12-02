@@ -7,11 +7,12 @@ food-planner stack.
 - **Agenda**: today + the coming week from Google Calendar (per-person colours), birthdays and countdowns
 - **Kids**: morning/evening routines and chores as big tap tiles, progress ring, ⭐ points,
   shared chores ("wie helpt?"), reward shop with parent approval
-- **Dinner**: tonight's meal and the open shopping list from [food-planner](https://github.com/KGoovaer/food-planner)
+- **Eten**: tonight's meal on the board; the Eten screen controls [food-planner](https://github.com/KGoovaer/food-planner): plan the week (search + kid-friendly/quick/veggie/HelloFresh filters), shopping list (tick, add, send to Bring!/AH), cook mode, import a recipe link (HelloFresh, Dagelijkse Kost, …)
 - **Weather** (Home Assistant or Open-Meteo) and **bin pickups** (Recycle!)
 - **Notes**: finger-drawn or typed sticky notes; **timers** with a full-screen alarm
 - **Huis**: Home Assistant lights/scenes/covers; **photos**: Immich "on this day" + screensaver slideshow
-- **Hermes**: writes a daily brief shown in the header and can add events, chores, countdowns ([docs/hermes.md](docs/hermes.md))
+- **Vraag**: type (or dictate) a question on the tablet; Hermes researches it asynchronously, answers stay in a thread you can follow up on
+- **Hermes**: writes a daily brief shown on the board and can add events, chores, countdowns ([docs/hermes.md](docs/hermes.md))
 - Idle → photo screensaver; 22:00–06:30 → dimmed clock
 
 Parents manage everything on the wall under **Ouders** (PIN).
@@ -58,6 +59,7 @@ All integrations are optional; unconfigured ones show demo data (`DEMO_MODE=off`
 | `HA_WEATHER_ENTITY` | e.g. `weather.forecast_home`; unset = first `weather.*` entity. Without HA: `WEATHER_LAT`/`WEATHER_LON` via Open-Meteo |
 | `RECYCLE_POSTCODE`, `RECYCLE_STREET`, `RECYCLE_HOUSENUMBER` | bin calendar |
 | `FOOD_PLANNER_URL` | food-planner base URL (cluster-internal is fine; images are proxied) |
+| `HERMES_URL`, `HERMES_API_KEY` | "Vraag" screen: Hermes API server (`API_SERVER_*` in `~/.hermes/.env`, port 8642) |
 | `IMMICH_URL`, `IMMICH_API_KEY`, `IMMICH_ALBUM_ID` | photos; album limits the screensaver |
 
 ### Google Calendar

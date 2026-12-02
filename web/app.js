@@ -659,7 +659,7 @@ function renderShop(el) {
   el.innerHTML = foodTabs() + `<div class="shop">
     <div class="shop-add"><input id="shop-new" placeholder="Iets toevoegen (melk, batterijen, …)"><button class="btn primary" data-action="shop-add">＋</button>
       ${food.status?.bring ? `<button class="btn" data-action="shop-send" data-to="bring">📲 Naar Bring!</button>` : ""}${food.status?.ah ? `<button class="btn" data-action="shop-send" data-to="ah">🛒 Naar AH</button>` : ""}</div>
-    <p class="empty">${open} te kopen${s.meals ? ` · voor ${s.meals} maaltijden` : ""}</p>
+    <p class="empty">${open} te kopen${s.meals ? ` · voor ${s.meals} maaltijden` : ""}${s.boxMeals ? ` · 📦 ${s.boxMeals} uit de HelloFresh-box (zit in de doos)` : ""}</p>
     <div class="shop-list">
       ${s.items.map((i) => `<button class="shop-item ${i.checked ? "done" : ""}" data-action="shop-check" data-key="${esc(i.key)}" data-on="${i.checked ? 1 : 0}"><span>${esc(i.name)}</span><small>${esc(i.amountText)}</small></button>`).join("")}
       ${s.extras.map((e) => `<button class="shop-item ${e.checked ? "done" : ""}" data-action="shop-extra" data-id="${e.id}" data-on="${e.checked ? 1 : 0}"><span>${esc(e.text)}</span><small>extra</small></button>`).join("")}

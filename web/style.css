@@ -24,7 +24,7 @@ h2 { margin: 0 0 8px; font-size: 17px; letter-spacing: 0.04em; text-transform: u
 #app { display: grid; grid-template-rows: 84px 1fr 72px; height: 100vh; padding: 0 14px; gap: 10px; }
 
 /* --- header --- */
-.top { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 18px; padding-top: 8px; }
+.top { display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: 18px; padding-top: 8px; }
 .time { font-size: 56px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .date { font-size: 18px; color: var(--muted); font-weight: 700; }
 .date::first-letter, .day-head::first-letter { text-transform: uppercase; }
@@ -347,3 +347,19 @@ h2 { margin: 0 0 8px; font-size: 17px; letter-spacing: 0.04em; text-transform: u
 @keyframes mm-glow { from { opacity: 0.35; } to { opacity: 0.65; } }
 @keyframes mm-tv { 0% { fill: #a9d3ee; } 50% { fill: #c6e4f5; } 100% { fill: #8fc0e2; } }
 @keyframes mm-step { 0% { opacity: 0; } 8% { opacity: 0.85; } 50% { opacity: 0.55; } 75%, 100% { opacity: 0; } }
+
+/* --- talk to Hermes --- */
+.mic { width: 64px; height: 64px; border-radius: 50%; background: var(--card); box-shadow: var(--shadow); font-size: 30px; display: grid; place-items: center; }
+.mic.on { background: var(--accent); animation: mic-pulse 1.2s ease-in-out infinite; }
+@keyframes mic-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(217, 105, 43, 0.5); } 50% { box-shadow: 0 0 0 14px rgba(217, 105, 43, 0); } }
+.voice { position: fixed; right: 14px; top: 98px; width: 460px; max-height: 560px; overflow: hidden; z-index: 35; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: start;
+  background: var(--card); border-radius: var(--radius); box-shadow: 0 10px 40px rgba(60, 45, 20, 0.25); padding: 18px 20px; font-size: 20px; font-weight: 700; border-top: 6px solid var(--accent); }
+.voice.error { border-top-color: #b9b2a4; }
+.voice.answered, .voice.speaking { border-top-color: var(--good); }
+.v-icon { font-size: 34px; line-height: 1; }
+.v-text { line-height: 1.35; overflow: hidden; }
+.v-q { color: var(--muted); font-size: 17px; margin-bottom: 6px; }
+.v-a p { margin: 0 0 6px; }
+.v-a ul { margin: 0; padding-left: 20px; }
+.v-level { grid-column: 1 / -1; height: 8px; background: #f3ead9; border-radius: 999px; overflow: hidden; }
+.v-level i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 999px; transition: width 0.1s; }

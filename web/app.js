@@ -773,6 +773,167 @@ function renderAskBadge() {
   b.classList.toggle("busy", !a.unread && a.running > 0);
 }
 
+// ---------- praat met hermes (mic) ----------
+// Tap 🎤 → record until a pause → server transcribes and asks Hermes (voice instructions) → the answer is
+// shown and spoken. Tapping again within 2 min continues the same conversation. Voice output: server voice
+// (TTS_URL) if configured, else Fully Kiosk's textToSpeech, else the browser's speechSynthesis.
+
+const VOICE_FOLLOW_MS = 2 * 60_000;
+const voice = { phase: "idle", rec: null, stream: null, ctx: null, meter: null, thread: null, lastAt: 0, askId: null, audioEl: null, speakTimer: null, token: 0 };
+
+function voiceShow(icon, html, phase) {
+  voice.phase = phase;
+  const el = $("#voice");
+  el.hidden = phase === "idle";
+  el.className = `voice ${phase}`;
+  el.innerHTML = `<span class="v-icon">${icon}</span><div class="v-text">${html}</div>${phase === "listening" ? `<div class="v-level"><i></i></div>` : ""}`;
+  $("#mic").classList.toggle("on", ["listening", "thinking", "speaking"].includes(phase));
+  clearTimeout(voice.hide);
+  if (phase === "error") voice.hide = setTimeout(() => voice.phase === "error" && voiceShow("", "", "idle"), 8000);
+  wake();
+}
+
+async function voiceListen() {
+  if (!state.status?.integrations?.voice?.listen) return toast(state.status?.integrations?.hermes ? "Spraak is nog niet ingesteld (STT_API_KEY)" : "Hermes is nog niet gekoppeld");
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast("Deze browser kan niet opnemen (microfoon uit?)");
+  voiceQuiet();
+  const token = ++voice.token;
+  try {
+    voice.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch {
+    voiceShow("🎤", "Geen toegang tot de microfoon. Zet microfoon aan in Fully Kiosk.", "error");
+    return;
+  }
+  if (token !== voice.token) return voiceRelease();
+  const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
+  const rec = new MediaRecorder(voice.stream, type ? { mimeType: type } : undefined);
+  const chunks = [];
+  let heard = false, quietSince = 0;
+  const startedAt = Date.now();
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  rec.onstop = () => {
+    clearInterval(voice.meter);
+    voiceRelease();
+    if (token !== voice.token) return;
+    if (!heard) return voiceShow("🤔", "Ik hoorde niets. Tik op 🎤 en praat maar.", "error");
+    voiceSend(new Blob(chunks, { type: rec.mimeType || type || "audio/webm" }), token);
+  };
+  voice.rec = rec;
+  rec.start(250);
+  beep();
+
+  // Stop after ~1.3 s of quiet once speech was heard; give up after 7 s of nothing; hard cap 20 s.
+  voice.ctx ??= new AudioContext();
+  await voice.ctx.resume().catch(() => {});
+  const analyser = voice.ctx.createAnalyser();
+  analyser.fftSize = 1024;
+  voice.ctx.createMediaStreamSource(voice.stream).connect(analyser);
+  const buf = new Float32Array(analyser.fftSize);
+  voiceShow("👂", voice.thread && Date.now() - voice.lastAt < VOICE_FOLLOW_MS ? "Ik luister… (vervolg)" : "Ik luister…", "listening");
+  voice.meter = setInterval(() => {
+    analyser.getFloatTimeDomainData(buf);
+    const rms = Math.sqrt(buf.reduce((s, v) => s + v * v, 0) / buf.length);
+    const bar = $("#voice .v-level i");
+    if (bar) bar.style.width = `${Math.min(100, rms * 600)}%`;
+    const now = Date.now();
+    if (rms > 0.02) { heard = true; quietSince = 0; } else if (heard && !quietSince) quietSince = now;
+    if ((heard && quietSince && now - quietSince > 1300) || (!heard && now - startedAt > 7000) || now - startedAt > 20_000) voiceStopRec();
+  }, 100);
+}
+
+function voiceStopRec() {
+  clearInterval(voice.meter);
+  if (voice.rec?.state === "recording") voice.rec.stop();
+}
+
+function voiceRelease() {
+  voice.stream?.getTracks().forEach((t) => t.stop());
+  voice.stream = null;
+  voice.rec = null;
+}
+
+async function voiceSend(blob, token) {
+  voiceShow("⏳", "Even luisteren…", "thinking");
+  const follow = voice.thread && Date.now() - voice.lastAt < VOICE_FOLLOW_MS;
+  let ask;
+  try {
+    const res = await fetch(`/api/voice${follow ? `?thread=${voice.thread}` : ""}`, { method: "POST", headers: { "Content-Type": blob.type }, body: blob });
+    ask = await res.json();
+    if (!res.ok) throw new Error(ask?.error || `HTTP ${res.status}`);
+  } catch (e) {
+    if (token === voice.token) voiceShow("🤔", esc(e.message), "error");
+    return;
+  }
+  voice.askId = ask.id;
+  voice.thread = ask.thread ?? ask.id;
+  const q = `<div class="v-q">🙋 ${esc(ask.question)}</div>`;
+  const until = Date.now() + 3 * 60_000;
+  while (token === voice.token) {
+    if (ask.status === "done" || ask.status === "failed") break;
+    if (ask.status === "waiting") return voiceShow("⏸️", `${q}Hermes wacht op goedkeuring (Discord).`, "error");
+    if (Date.now() > until) return voiceShow("🐢", `${q}Dat duurt lang. Het antwoord komt bij 🤖 Vraag.`, "error");
+    voiceShow("🤖", `${q}<span class="dots">Hermes denkt na</span>`, "thinking");
+    await new Promise((r) => setTimeout(r, 1000));
+    ask = await get(`/api/ask/${ask.id}`).catch(() => ask);
+  }
+  if (token !== voice.token) return;
+  voice.lastAt = Date.now();
+  api("POST", "/api/ask/seen").catch(() => {});
+  if (ask.status === "failed") return voiceShow("⚠️", `${q}${esc(ask.error)}`, "error");
+  voiceShow("🗣️", `${q}<div class="v-a">${md(ask.answer)}</div>`, "speaking");
+  await say(ask.answer, token);
+  if (token === voice.token && voice.phase === "speaking") {
+    $("#mic").classList.remove("on");
+    voice.phase = "answered";
+    $("#voice").className = "voice answered";
+    clearTimeout(voice.hide);
+    voice.hide = setTimeout(() => token === voice.token && voice.phase === "answered" && voiceShow("", "", "idle"), 25_000);
+  }
+}
+
+/** Speaks text; resolves when done (or roughly when, for Fully's fire-and-forget TTS). */
+async function say(text, token) {
+  const plain = String(text).replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/https?:\/\/\S+/g, "").replace(/[*_#`>|]/g, "").replace(/^\s*[-•]\s+/gm, "").trim();
+  if (!plain) return;
+  if (state.status?.integrations?.voice?.serverVoice) {
+    try {
+      const res = await fetch("/api/voice/speak", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: plain }) });
+      if (!res.ok) throw new Error();
+      const url = URL.createObjectURL(await res.blob());
+      if (token !== voice.token) return;
+      voice.audioEl = new Audio(url);
+      await new Promise((resolve) => { voice.audioEl.onended = voice.audioEl.onerror = voice.audioEl.onpause = resolve; voice.audioEl.play().catch(resolve); });
+      URL.revokeObjectURL(url);
+      return;
+    } catch { /* fall back to the tablet's own voice */ }
+  }
+  if (window.fully?.textToSpeech) {
+    window.fully.textToSpeech(plain, "nl-BE");
+    await new Promise((r) => (voice.speakTimer = setTimeout(r, 1500 + plain.length * 65)));
+    return;
+  }
+  if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
+    const u = new SpeechSynthesisUtterance(plain);
+    const voices = speechSynthesis.getVoices();
+    u.voice = voices.find((v) => v.lang === "nl-BE") ?? voices.find((v) => v.lang?.startsWith("nl")) ?? null;
+    u.lang = u.voice?.lang ?? "nl-BE";
+    await new Promise((resolve) => { u.onend = u.onerror = resolve; speechSynthesis.speak(u); });
+  }
+}
+
+/** Stops speaking/recording/waiting (a newer token makes running flows bail out). */
+function voiceQuiet() {
+  voice.token++;
+  clearTimeout(voice.speakTimer);
+  clearTimeout(voice.hide);
+  clearInterval(voice.meter);
+  if (voice.rec?.state === "recording") voice.rec.stop();
+  voiceRelease();
+  voice.audioEl?.pause();
+  window.fully?.stopTextToSpeech?.();
+  window.speechSynthesis?.cancel();
+}
+
 // ---------- actions ----------
 
 const ACTIONS = {
@@ -858,6 +1019,12 @@ const ACTIONS = {
     ACTIONS["ask-unfollow"]();
     pollAsk();
   },
+  mic() {
+    // Listening → stop now and send; otherwise (idle, thinking, speaking) start listening (barge-in).
+    if (voice.phase === "listening") return voiceStopRec();
+    return voiceListen();
+  },
+  "voice-close": () => { voiceQuiet(); voiceShow("", "", "idle"); },
   home: close,
   close,
   open: (b) => open(b.dataset.view, b.dataset.member ? { member: Number(b.dataset.member) } : null),

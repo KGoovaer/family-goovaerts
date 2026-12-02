@@ -12,6 +12,14 @@ export const ASK_INSTRUCTIONS = `Je beantwoordt een vraag die het gezin Goovaert
 - Je mag Markdown gebruiken: **vet**, bullets met "- ", links als [naam](url).
 - Doe geen aankopen of andere onomkeerbare acties.`;
 
+export const VOICE_INSTRUCTIONS = `Je antwoordt op een vraag die iemand van het gezin Goovaerts (Belgie, Vlaanderen; 2 ouders, 2 jonge kinderen) hardop stelt aan de keukentablet. Je antwoord wordt voorgelezen.
+- Antwoord in gewoon gesproken Nederlands (Vlaams): hoogstens 3 korte zinnen, direct het antwoord. Kindvriendelijk als een kind lijkt te vragen.
+- Geen Markdown, geen opsommingstekens, geen emoji, geen links of URL's, geen tabellen. Schrijf getallen en tijden zoals je ze zegt ("half acht", "drie euro vijftig").
+- Vragen over de agenda, het eten, taken of timers van het gezin: gebruik de family-dashboard skill. Vraagt iemand iets toe te voegen (afspraak, timer, notitie), doe het en bevestig kort.
+- Zoek enkel op het web als het echt nodig is (actuele info); hou het snel.
+- Doe geen aankopen of andere onomkeerbare acties.
+- Is de vraag onverstaanbaar of onvolledig (de spraakherkenning kan fouten maken), vraag kort wat er bedoeld werd.`;
+
 const TERMINAL_FAILED = new Set(["failed", "cancelled", "canceled", "interrupted", "expired", "stopped"]);
 
 export class Hermes {
@@ -37,10 +45,10 @@ export class Hermes {
   }
 
   /** Starts a run; returns its id. History holds the earlier turns of a follow-up thread. */
-  async start(question: string, history: Turn[] = []): Promise<string> {
+  async start(question: string, history: Turn[] = [], instructions = ASK_INSTRUCTIONS): Promise<string> {
     const { status, body } = await this.api("/v1/runs", {
       method: "POST",
-      body: JSON.stringify({ input: question, instructions: ASK_INSTRUCTIONS, conversation_history: history }),
+      body: JSON.stringify({ input: question, instructions, conversation_history: history }),
     });
     if (status >= 300 || !body?.run_id) throw new Error(`Hermes /v1/runs: HTTP ${status}`);
     return String(body.run_id);

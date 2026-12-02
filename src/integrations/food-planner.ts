@@ -66,7 +66,7 @@ export class FoodPlanner {
     return all.map((r) => ({
       id: r.id, title: r.title, image: r.image, totalMinutes: r.totalMinutes, course: r.course, proteins: r.proteins ?? [],
       childFriendly: Boolean(r.childFriendly), easy: Boolean(r.easy), healthy: Boolean(r.healthy), favorite: Boolean(r.favorite),
-      planned: r.planned ?? null, tags: r.tags ?? [], search: `${r.title} ${(r.tags ?? []).join(" ")} ${r.ingredientNames ?? ""}`.toLowerCase(),
+      planned: r.planned ?? null, tags: [...(r.tags ?? []), ...(/hellofresh\./i.test(r.sourceUrl ?? "") ? ["hellofresh"] : [])], search: `${r.title} ${(r.tags ?? []).join(" ")} ${r.ingredientNames ?? ""}`.toLowerCase(),
     }));
   }
 

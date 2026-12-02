@@ -22,6 +22,7 @@ before(async () => {
       return json(200, [
         { id: 1, title: "Kip curry", course: "main", proteins: ["poultry"], childFriendly: true, totalMinutes: 25, planned: { count: 1, last: "2026-10-13", next: null }, tags: ["hellofresh"], ingredientNames: "kip, rijst" },
         { id: 2, title: "Chocomousse", course: "dessert", proteins: ["vegetarian"], tags: [], ingredientNames: "chocolade" },
+        { id: 5, title: "HF bowl", course: "main", proteins: [], tags: [], sourceUrl: "https://www.hellofresh.be/recipes/bowl-abc", ingredientNames: "" },
         { id: 4, title: "Balletjes", course: "main", proteins: ["pork"], childFriendly: true, planned: null, tags: [], ingredientNames: "gehakt, rijst" },
       ]);
     if (req.url === "/api/import/url") return json(200, { title: "HF gerecht", ingredients: [], steps: [] });
@@ -44,7 +45,7 @@ const call = async (method: string, path: string, body?: unknown) => {
 
 test("picker searches mains by ingredient and filter", async () => {
   assert.deepEqual((await call("GET", "/api/food/recipes?q=rijst&filters=kids")).body.map((r: any) => r.id), [4, 1]);
-  assert.deepEqual((await call("GET", "/api/food/recipes?filters=hellofresh")).body.map((r: any) => r.id), [1]);
+  assert.deepEqual((await call("GET", "/api/food/recipes?filters=hellofresh")).body.map((r: any) => r.id), [5, 1]);
   assert.deepEqual((await call("GET", "/api/food/recipes?filters=dessert")).body.map((r: any) => r.id), [2]);
 });
 

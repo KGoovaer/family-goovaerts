@@ -2,6 +2,8 @@
 // photos, rewards, per-person detail and the PIN-protected parent admin. Idle → photo screensaver,
 // at night → dimmed clock.
 
+import { mapHtml } from "./map.js";
+
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const LOCALE = "nl-BE";
@@ -273,6 +275,7 @@ const VIEWS = {
   notes: { title: "Notities", render: viewNotes },
   timers: { title: "Timers", render: viewTimers },
   house: { title: "Huis", render: viewHouse },
+  map: { title: "Kaart", render: viewMap },
   photos: { title: "Foto's", render: viewPhotos },
   rewards: { title: "Beloningen", render: viewRewards },
   person: { title: "", render: viewPerson },
@@ -286,9 +289,12 @@ function open(view, arg = null) {
   state.viewArg = arg;
   $("#overlay").hidden = false;
   $("#sheet-body").dataset.static = "";
+  $(".sheet").classList.toggle("map-sheet", view === "map");
+  mapFresh = view === "map";
   document.querySelectorAll(".dock button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   renderView(true);
   if (view === "house") pollHouse();
+  if (view === "map") pollMap();
   if (view === "ask") pollAsk();
 }
 
@@ -296,6 +302,7 @@ function close() {
   state.view = null;
   $("#overlay").hidden = true;
   $("#sheet-body").innerHTML = "";
+  $(".sheet").classList.remove("map-sheet");
   document.querySelectorAll(".dock button").forEach((b) => b.classList.toggle("active", b.dataset.action === "home"));
 }
 
@@ -408,6 +415,23 @@ function viewHouse(el) {
   el.innerHTML = `${houseData?.demo ? `<p class="empty">Demo — koppel Home Assistant via HA_URL / HA_TOKEN / HA_ENTITIES.</p>` : ""}
     <div class="grid">${devices.map((d) => `<button class="tile ${d.on ? "on" : ""}" data-action="toggle" data-id="${esc(d.id)}" ${d.state === "unavailable" ? "disabled" : ""}>
       <span>${DOMAIN_ICON[d.domain] ?? "⚙️"}</span>${esc(d.name)}<small>${d.domain === "scene" || d.domain === "script" ? "starten" : d.on ? "aan" : "uit"}</small></button>`).join("") || `<div class="empty">Geen apparaten ingesteld.</div>`}</div>`;
+}
+
+let mapData = null;
+let mapFresh = false;
+let mapTimer = null;
+async function pollMap() {
+  clearTimeout(mapTimer);
+  if (state.view !== "map") return;
+  mapData = await get("/api/map").catch((e) => ({ data: null, error: e.message }));
+  if (state.view === "map") renderView();
+  mapTimer = setTimeout(pollMap, 4000);
+}
+
+function viewMap(el) {
+  if (!mapData) { el.innerHTML = `<div class="mm"><div class="mm-empty">De kaart tekent zich…</div></div>`; return; }
+  el.innerHTML = mapHtml(mapData, { fresh: mapFresh });
+  mapFresh = false;
 }
 
 function viewPhotos(el) {
@@ -881,6 +905,11 @@ const ACTIONS = {
     houseData = await get("/api/home");
     renderView();
   },
+  async "map-toggle"(b) {
+    b.classList.toggle("on");
+    await api("POST", "/api/map/toggle", { id: b.dataset.id });
+    await pollMap();
+  },
   async timer(b) {
     await api("POST", "/api/timers", { label: b.dataset.label, minutes: Number(b.dataset.min) });
     toast(`⏲️ ${b.dataset.label}: ${b.dataset.min} min`);
@@ -1044,6 +1073,9 @@ async function start() {
   // Re-render periodic bits (agenda "past" fading, memory rotation) and reload once a night for updates.
   setInterval(() => { renderAgenda(); renderMemory(); }, 60_000);
   setInterval(() => { const n = new Date(); if (n.getHours() === 4 && n.getMinutes() === 0) location.reload(); }, 60_000);
+  // Deep link, e.g. /?view=map for a kiosk start page.
+  const deep = new URLSearchParams(location.search).get("view");
+  if (deep && VIEWS[deep] && deep !== "person") open(deep);
 }
 
 start();

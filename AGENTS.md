@@ -12,6 +12,7 @@ Kitchen wall dashboard for one family (2 adults, 2 kids) on a landscape Galaxy T
   through the generic CRUD driven by `FIELDS`; adding a column there also needs the `ADMIN` field map in `web/app.js`.
 - `src/board.ts` — pure "today" logic (what's due, progress, birthdays).
 - `src/integrations/*` — one file per upstream, each with a `demo*()` fallback.
+- `src/integrations/house-map.ts` + `web/map.js` — Kaart: room ids/aliases server-side, plan geometry (metres, from the 1962 plans) client-side; ids must match (tested).
 - `web/app.js` — whole UI: board render functions, `VIEWS` overlays, `ACTIONS` click handlers (event delegation on `data-action`).
 
 ## Rules

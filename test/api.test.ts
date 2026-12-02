@@ -25,7 +25,7 @@ test("board shows the family; integrations fall back to demo data", async () => 
   const board = await call("GET", "/api/board");
   assert.equal(board.status, 200);
   assert.equal(board.body.people.length, 4);
-  for (const path of ["/api/calendar", "/api/weather", "/api/bins", "/api/meals", "/api/home"]) {
+  for (const path of ["/api/calendar", "/api/weather", "/api/bins", "/api/meals", "/api/home", "/api/map"]) {
     const r = await call("GET", path);
     assert.equal(r.status, 200, path);
     assert.equal(r.body.demo, true, path);
@@ -112,4 +112,12 @@ test("Naar AH: sends the planner's proposed products in one tap, skips lines wit
     wall.close();
     planner.close();
   }
+});
+
+test("map toggles demo lights, rejects anything not on it", async () => {
+  const before = (await call("GET", "/api/map")).body.data.rooms.find((r: any) => r.id === "keuken").lights[0];
+  assert.equal((await call("POST", "/api/map/toggle", { id: before.id })).status, 200);
+  const after = (await call("GET", "/api/map")).body.data.rooms.find((r: any) => r.id === "keuken").lights[0];
+  assert.equal(after.on, !before.on);
+  assert.equal((await call("POST", "/api/map/toggle", { id: "switch.boiler" })).status, 400);
 });

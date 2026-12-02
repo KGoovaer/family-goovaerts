@@ -1,6 +1,9 @@
 // Home Assistant REST API. HA_URL, HA_TOKEN (long-lived access token),
 // HA_WEATHER_ENTITY (e.g. weather.forecast_home), HA_ENTITIES: comma list of lights/switches/scenes/scripts/
 // covers shown as buttons on the "Huis" screen, optionally with a label: "light.keuken=Keuken,scene.film=Filmavond".
+// HA_MAP_AREAS: area → room overrides for the "Kaart" house map (see house-map.ts).
+
+import { AREAS_TEMPLATE, buildMap, parseAreaMap, toggleable, type HaArea, type MapData } from "./house-map.ts";
 
 export type HaState = { entity_id: string; state: string; attributes: Record<string, any> };
 export type Device = { id: string; name: string; domain: string; state: string; on: boolean };
@@ -29,14 +32,17 @@ export class HomeAssistant {
   private base: string;
   private token: string;
   private allowed = new Set<string>();
-  constructor(base: string, token: string, entities: string | undefined) {
+  private onMap = new Set<string>();
+  private areaMap: Map<string, string>;
+  constructor(base: string, token: string, entities: string | undefined, areaMap?: string) {
     this.base = base;
     this.token = token;
     this.entities = parseEntities(entities);
+    this.areaMap = parseAreaMap(areaMap);
   }
 
   static fromEnv(env = process.env): HomeAssistant | null {
-    return env.HA_URL && env.HA_TOKEN ? new HomeAssistant(env.HA_URL.replace(/\/$/, ""), env.HA_TOKEN, env.HA_ENTITIES) : null;
+    return env.HA_URL && env.HA_TOKEN ? new HomeAssistant(env.HA_URL.replace(/\/$/, ""), env.HA_TOKEN, env.HA_ENTITIES, env.HA_MAP_AREAS) : null;
   }
 
   private async api(path: string, init: RequestInit = {}): Promise<any> {
@@ -92,6 +98,24 @@ export class HomeAssistant {
     if (!listed) throw new Error("entity not on the wall list");
     const [domain, service] = TOGGLE[id.split(".")[0]] ?? ["homeassistant", "toggle"];
     await this.api(`/api/services/${domain}/${service}`, { method: "POST", body: JSON.stringify({ entity_id: id }) });
+  }
+
+  /** The house map: states + areas (one template call). Remembers what the map may toggle. */
+  async map(members: { name: string; emoji?: string | null; color?: string | null }[] = []): Promise<MapData> {
+    const [states, areas] = await Promise.all([
+      this.api("/api/states") as Promise<HaState[]>,
+      this.api("/api/template", { method: "POST", body: JSON.stringify({ template: AREAS_TEMPLATE }) }) as Promise<HaArea[]>,
+    ]);
+    const map = buildMap(states, Array.isArray(areas) ? areas : [], this.areaMap, members);
+    this.onMap = toggleable(map);
+    return map;
+  }
+
+  /** Lights and media players shown on the map; media players toggle on/off (not play/pause). */
+  async toggleOnMap(id: string): Promise<void> {
+    const domain = id.split(".")[0];
+    if (!this.onMap.has(id) || !["light", "media_player"].includes(domain)) throw new Error("entity not on the map");
+    await this.api(`/api/services/${domain}/toggle`, { method: "POST", body: JSON.stringify({ entity_id: id }) });
   }
 }
 

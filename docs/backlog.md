@@ -6,7 +6,6 @@
 - Hermes as MCP server instead of the curl skill
 - Tesla range/charge (teslamate), NMBS/De Lijn departures for school mornings
 - Music card (Music Assistant via HA)
-- Home floor plan with tappable rooms
+- Kaart: room-level presence per person (presence sensors / Bermuda `sensor.*_area` → named footprints); "alles uit" spell
 - Grocery quick-add from the wall into food-planner extras / Bring!
 - School menu / lunch box, homework list
-- Presence: who's home (HA person entities)

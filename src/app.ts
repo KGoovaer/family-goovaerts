@@ -15,6 +15,7 @@ import { TtlCache } from "./cache.ts";
 import { isDate, today, TZ } from "./dates.ts";
 import { GoogleCalendar, demoEvents } from "./integrations/google-calendar.ts";
 import { HomeAssistant, demoDevices } from "./integrations/home-assistant.ts";
+import { demoMap, toggleable } from "./integrations/house-map.ts";
 import { Immich, isAssetId } from "./integrations/immich.ts";
 import { FoodPlanner, demoMeals, pickRecipes } from "./integrations/food-planner.ts";
 import { Recycle, demoPickups } from "./integrations/recycle.ts";
@@ -435,6 +436,32 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
     } else if (demoHome.has(entity)) {
       const d = demoHome.get(entity)!;
       if (d.domain !== "scene") d.on = !d.on;
+    }
+    send(res, 200, { ok: true });
+  });
+
+  // --- wall: Kaart (house map) ---
+
+  const demoFlipped = new Set<string>();
+  const demoHouse = () => {
+    const map = demoMap(store.members());
+    for (const r of [...map.rooms, ...map.elsewhere]) for (const d of [...r.lights, ...r.media]) if (demoFlipped.has(d.id)) d.on = !d.on;
+    return map;
+  };
+  r.on("GET", "/api/map", async (_req, res) => {
+    const ha = integ.ha;
+    send(res, 200, await upstream("map", 3_000, ha && (() => ha.map(store.members())), demoHouse));
+  });
+
+  r.on("POST", "/api/map/toggle", async (req, res) => {
+    const entity = str((await readJson(req)).id, 100);
+    if (integ.ha) {
+      await integ.ha.toggleOnMap(entity).catch((e) => { throw new HttpError(400, (e as Error).message); });
+      cache.clear("map");
+      cache.clear("home");
+    } else {
+      if (!toggleable(demoMap()).has(entity)) throw new HttpError(400, "entity not on the map");
+      if (!demoFlipped.delete(entity)) demoFlipped.add(entity);
     }
     send(res, 200, { ok: true });
   });

@@ -10,7 +10,9 @@ food-planner stack.
 - **Eten**: tonight's meal on the board; the Eten screen controls [food-planner](https://github.com/KGoovaer/food-planner): plan the week (search + kid-friendly/quick/veggie/HelloFresh filters), shopping list (tick, add, send to Bring!/AH), cook mode, import a recipe link (HelloFresh, Dagelijkse Kost, …)
 - **Weather** (Home Assistant or Open-Meteo) and **bin pickups** (Recycle!)
 - **Notes**: finger-drawn or typed sticky notes; **timers** with a full-screen alarm
-- **Huis**: Home Assistant lights/scenes/covers; **photos**: Immich "on this day" + screensaver slideshow
+- **Huis**: Home Assistant lights/scenes/covers
+- **Kaart**: the house as a magical parchment map ("De Sluipwegwijzer", traced from the building plans): candles per light (tap to toggle), TVs, footprints where motion/occupancy sensors fire, open doors/windows, room temperature, who's home (`person.*`). Deep link: `/?view=map`
+- **Photos**: Immich "on this day" + screensaver slideshow
 - **Vraag**: type (or dictate) a question on the tablet; Hermes researches it asynchronously, answers stay in a thread you can follow up on
 - **Hermes**: writes a daily brief shown on the board and can add events, chores, countdowns ([docs/hermes.md](docs/hermes.md))
 - Idle → photo screensaver; 22:00–06:30 → dimmed clock
@@ -56,6 +58,7 @@ All integrations are optional; unconfigured ones show demo data (`DEMO_MODE=off`
 | `GOOGLE_CALENDARS` | `calendarId\|Label\|#color;…` — first one receives new events |
 | `HA_URL`, `HA_TOKEN` | Home Assistant + long-lived token |
 | `HA_ENTITIES` | `light.keuken=Keuken,scene.film=Filmavond,…` shown under Huis; unset = lights and scenes (max 24), never garage/gate/door; covers only when listed |
+| `HA_MAP_AREAS` | Kaart: HA areas are matched to plan rooms by name (keuken, living, badkamer, …); override or add with `area_id=room_id,…` (room ids in `src/integrations/house-map.ts`, e.g. `kamer_lisa=kamer1`), `area_id=-` hides one. Unmatched areas with lights show under "Buiten de muren" |
 | `HA_WEATHER_ENTITY` | e.g. `weather.forecast_home`; unset = first `weather.*` entity. Without HA: `WEATHER_LAT`/`WEATHER_LON` via Open-Meteo |
 | `RECYCLE_POSTCODE`, `RECYCLE_STREET`, `RECYCLE_HOUSENUMBER` | bin calendar |
 | `FOOD_PLANNER_URL` | food-planner base URL (cluster-internal is fine; images are proxied) |

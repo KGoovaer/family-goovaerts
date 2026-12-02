@@ -78,3 +78,38 @@ test("static index and SPA fallback", async () => {
   assert.equal(r.status, 200);
   assert.match(r.body, /<html/);
 });
+
+test("Naar AH: sends the planner's proposed products in one tap, skips lines without a product", async () => {
+  const seen: { method: string; url: string; body?: any }[] = [];
+  const planner = createServer(async (req, res) => {
+    let raw = "";
+    for await (const c of req) raw += c;
+    seen.push({ method: req.method!, url: req.url!, body: raw ? JSON.parse(raw) : undefined });
+    res.setHeader("Content-Type", "application/json");
+    if (req.method === "GET" && req.url!.startsWith("/api/ah/basket")) {
+      return res.end(JSON.stringify({ lines: [
+        { key: "kip", name: "Kipfilet", product: { id: 1, title: "AH Kipfilet" }, quantity: 4, candidates: [] },
+        { key: "saffraan", name: "Saffraan", product: null, quantity: 0, candidates: [] },
+      ] }));
+    }
+    if (req.method === "POST" && req.url === "/api/ah/basket") return res.end(JSON.stringify({ products: 1, packs: 4 }));
+    res.statusCode = 404;
+    res.end(JSON.stringify({ error: "Not found" }));
+  });
+  await new Promise<void>((r) => planner.listen(0, r));
+  const fenv = { ...env, FOOD_PLANNER_URL: `http://127.0.0.1:${(planner.address() as AddressInfo).port}` } as NodeJS.ProcessEnv;
+  const wall = createServer(createApp(new Store(":memory:"), integrationsFromEnv(fenv), fenv));
+  await new Promise<void>((r) => wall.listen(0, r));
+  try {
+    const res = await fetch(`http://127.0.0.1:${(wall.address() as AddressInfo).port}/api/food/shopping/ah`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ week: "2026-11-30" }),
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { sent: 1, skipped: 1 });
+    assert.equal(seen[0].url, "/api/ah/basket?week=2026-11-30");
+    assert.deepEqual(seen[1].body, { lines: [{ key: "kip", product: { id: 1, title: "AH Kipfilet" }, quantity: 4 }] });
+  } finally {
+    wall.close();
+    planner.close();
+  }
+});

@@ -55,7 +55,7 @@ export class FoodPlanner {
       method,
       headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(method === "POST" && path.startsWith("/api/import") ? 90_000 : 15_000),
+      signal: AbortSignal.timeout((method === "POST" && path.startsWith("/api/import")) || path.startsWith("/api/ah/") ? 90_000 : 15_000),
     });
     return { status: res.status, body: await res.json().catch(() => null) };
   }

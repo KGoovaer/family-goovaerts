@@ -12,7 +12,7 @@
 3. Settings → Display → screen timeout max; Battery: keep charging at 85 % (*Protect battery*) — it'll be plugged in 24/7.
 4. Mount landscape next to the kitchen; a magnetic wall mount + right-angle USB-C cable keeps it tidy.
 
-The app dims itself 22:00–06:30 and shows a photo slideshow after 5 min idle; it reloads itself at 04:00
+The app dims itself 22:00–06:30 and shows the family newspaper (with album photos) after 5 min idle; it reloads itself at 04:00
 to pick up new versions.
 
 Viewport: 2560×1600 at DPR 2 → 1280×800 CSS px, which is what the layout is designed for.

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-  <meta name="theme-color" content="#f6f1e7">
+  <meta name="theme-color" content="#0d3b39">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>Gezin</title>
@@ -14,60 +14,82 @@
 <body>
   <div id="app">
     <header class="top">
-      <div class="clock"><div id="time" class="time">--:--</div><div id="date" class="date"></div></div>
-      <div id="bins" class="bins"></div>
+      <div class="brand"><div class="word">GOOVAERTS</div><small>FAMILIEPORTAAL</small></div>
+      <button id="timer-pill" class="timer-pill" data-action="open" data-view="timers"></button>
       <div id="weather" class="weather"></div>
-      <button id="mic" class="mic" data-action="mic" aria-label="Praat met Hermes">🎤</button>
+      <div class="when"><div id="date" class="date"></div><div id="time" class="time">--:--</div></div>
     </header>
 
     <main class="board">
-      <section class="col agenda">
-        <h2>Agenda <span id="cal-demo" class="demo-tag" hidden>demo</span></h2>
-        <div id="agenda" class="scroll"></div>
-        <div id="countdowns" class="countdowns"></div>
-      </section>
+      <div class="col">
+        <section class="card today-card">
+          <div class="label">Vandaag <em id="today-count"></em><span id="cal-demo" class="demo-tag" hidden>demo</span></div>
+          <div id="agenda" class="agenda"></div>
+          <button id="dinner" class="dinner" data-action="open" data-view="food"></button>
+        </section>
+        <section class="card soon">
+          <div class="label">Binnenkort <button class="label-link" data-action="open" data-view="week">de week →</button></div>
+          <div id="bins" class="bins"></div>
+          <div id="soon" class="soon-list"></div>
+        </section>
+      </div>
 
-      <section class="col people">
+      <section class="card tasks">
+        <div class="label">Taken <em id="tasks-sub"></em></div>
         <div id="kids" class="kids"></div>
         <div id="shared" class="shared"></div>
+        <div id="countdowns" class="cd-foot"></div>
       </section>
 
-      <section class="col side">
-        <div id="brief" class="card brief"></div>
-        <div id="dinner" class="card dinner"></div>
-        <div id="memory" class="card memory" hidden></div>
-        <div class="card notes-card">
-          <div class="card-head"><h2>Notities</h2><button class="chip" data-action="open" data-view="notes">＋ Nieuw</button></div>
-          <div id="notes" class="notes"></div>
+      <div class="col side">
+        <div class="pins">
+          <button id="notes" class="slip" data-action="open" data-view="notes"></button>
+          <button id="memory" class="polaroid" data-action="open" data-view="photos"></button>
         </div>
-        <div id="timers" class="timers"></div>
-      </section>
+        <section id="brief" class="card brief"></section>
+      </div>
     </main>
 
     <nav class="dock">
-      <button data-action="home" class="active"><span>🏠</span>Thuis</button>
-      <button data-action="open" data-view="week"><span>📅</span>Week</button>
-      <button data-action="open" data-view="notes"><span>✏️</span>Notities</button>
-      <button data-action="open" data-view="timers"><span>⏲️</span>Timers</button>
-      <button data-action="open" data-view="food"><span>🍽️</span>Eten</button>
-      <button data-action="open" data-view="house"><span>💡</span>Huis</button>
-      <button data-action="open" data-view="map"><span>🗺️</span>Kaart</button>
-      <button data-action="open" data-view="photos"><span>🖼️</span>Foto's</button>
-      <button data-action="open" data-view="rewards"><span>🎁</span>Beloningen<b id="pending-badge" class="badge" hidden></b></button>
-      <button data-action="open" data-view="ask"><span>🤖</span>Vraag<b id="ask-badge" class="badge" hidden></b></button>
-      <button data-action="open" data-view="admin"><span>⚙️</span>Ouders</button>
+      <button class="door" data-action="open" data-view="week">
+        <svg viewBox="0 0 48 48"><rect x="7" y="10" width="34" height="31" rx="4"/><path d="M7 19h34M16 6v8M32 6v8M14 27h8M14 34h14M28 27h6"/></svg>
+        <span class="door-words"><b>DE WEEK</b><span>agenda · maaltijden</span></span>
+      </button>
+      <button class="door" data-action="open" data-view="food">
+        <svg viewBox="0 0 48 48"><circle cx="24" cy="25" r="10"/><path d="M8 8v9a3 3 0 0 0 6 0V8M11 17v24M40 8c-4 2-5 7-5 12h5M40 8v33"/></svg>
+        <span class="door-words"><b>ETEN</b><span>menu · boodschappen</span></span>
+      </button>
+      <button class="door" data-action="open" data-view="rewards">
+        <svg viewBox="0 0 48 48"><path d="M24 40S8 30 8 18a8 8 0 0 1 16-2 8 8 0 0 1 16 2c0 12-16 22-16 22z"/><path d="M17 22l5 5 9-9"/></svg>
+        <span class="door-words"><b>GEZIN</b><span>punten · beloningen</span></span><b id="pending-badge" class="badge" hidden></b>
+      </button>
+      <div class="door door-hermes">
+        <button id="mic" class="orb" data-action="mic" aria-label="Praat met Hermes"></button>
+        <button class="door-words" data-action="open" data-view="ask"><b>HERMES</b><span>tik de bol en praat</span></button>
+        <b id="ask-badge" class="badge" hidden></b>
+      </div>
+      <button class="door" data-action="open" data-view="map">
+        <svg viewBox="0 0 48 48"><path d="M6 22L24 8l18 14M11 18v22h26V18"/><path d="M20 40V29h8v11"/></svg>
+        <span class="door-words"><b>HET HUIS</b><span>de kaart · lichten</span></span>
+      </button>
+      <button class="door door-small" data-action="open" data-view="admin" aria-label="Ouders">
+        <svg viewBox="0 0 48 48"><rect x="11" y="21" width="26" height="20" rx="3"/><path d="M16 21v-6a8 8 0 0 1 16 0v6M24 29v5"/></svg>
+      </button>
     </nav>
   </div>
 
   <div id="overlay" class="overlay" hidden>
     <div class="sheet">
-      <header class="sheet-head"><h2 id="sheet-title"></h2><button class="close" data-action="close" aria-label="Sluiten">✕</button></header>
+      <header class="sheet-head"><button class="back" data-action="close" aria-label="Terug">← THUIS</button><h2 id="sheet-title"></h2></header>
       <div id="sheet-body" class="sheet-body"></div>
     </div>
   </div>
 
   <div id="alarm" class="alarm" hidden></div>
-  <div id="saver" class="saver" hidden><img id="saver-a" alt=""><img id="saver-b" alt=""><div class="saver-info"><div id="saver-time" class="time"></div><div id="saver-next"></div></div></div>
+  <div id="saver" class="saver" hidden>
+    <div id="paper" class="paper"></div>
+    <div class="night-clock"><div id="saver-time" class="time"></div><div id="saver-next"></div></div>
+  </div>
   <div id="voice" class="voice" data-action="voice-close" hidden></div>
   <div id="toast" class="toast" hidden></div>
 

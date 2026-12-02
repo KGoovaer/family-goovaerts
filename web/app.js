@@ -1,6 +1,6 @@
 // Wall board. Plain ES module, no build step. Polls the API; overlays for week, notes, timers, house,
-// photos, rewards, per-person detail and the PIN-protected parent admin. Idle → photo screensaver,
-// at night → dimmed clock.
+// photos, rewards, per-person detail and the PIN-protected parent admin. Idle → the family newspaper
+// (day screen with album photos), at night → dimmed clock.
 
 import { mapHtml } from "./map.js";
 
@@ -77,14 +77,18 @@ const WEATHER_ICON = {
   "clear-night": "🌙", cloudy: "☁️", exceptional: "⚠️", fog: "🌫️", hail: "🌨️", lightning: "🌩️", "lightning-rainy": "⛈️",
   partlycloudy: "⛅", pouring: "🌧️", rainy: "🌦️", snowy: "❄️", "snowy-rainy": "🌨️", sunny: "☀️", windy: "💨", "windy-variant": "💨",
 };
+const WEATHER_WORD = {
+  "clear-night": "Helder", cloudy: "Bewolkt", exceptional: "Onweer", fog: "Mist", hail: "Hagel", lightning: "Onweer", "lightning-rainy": "Onweer",
+  partlycloudy: "Half bewolkt", pouring: "Stortregen", rainy: "Regen", snowy: "Sneeuw", "snowy-rainy": "Natte sneeuw", sunny: "Zonnig", windy: "Winderig", "windy-variant": "Winderig",
+};
+const deg = (v) => (v != null ? Math.round(v) + "°" : "");
 
 function renderWeather() {
   const w = state.weather?.data;
   if (!w) return ($("#weather").innerHTML = "");
-  const days = w.days.slice(1, 5).map((d) => `
-    <div class="w-day">${esc(dayName(d.date, { weekday: "short" }))}<b>${WEATHER_ICON[d.condition] ?? "🌡️"}</b>
-      <em>${d.max != null ? Math.round(d.max) + "°" : ""}</em> ${d.min != null ? Math.round(d.min) + "°" : ""}</div>`).join("");
-  $("#weather").innerHTML = `<div class="w-now"><span>${WEATHER_ICON[w.now.condition] ?? "🌡️"}</span>${w.now.temp != null ? Math.round(w.now.temp) + "°" : ""}</div>${days}`;
+  const d = w.days[0];
+  $("#weather").innerHTML = `<span class="w-icon">${WEATHER_ICON[w.now.condition] ?? "🌡️"}</span><span class="w-temp">${deg(w.now.temp)}</span>
+    <span class="w-word">${esc(WEATHER_WORD[w.now.condition] ?? "")}${d ? `<small>${deg(d.max)} / ${deg(d.min)}</small>` : ""}</span>`;
 }
 
 function renderBins() {
@@ -95,40 +99,81 @@ function renderBins() {
   const first = upcoming[0].date;
   const next = upcoming.filter((p) => p.date === first);
   const soon = first <= addDays(today, 1);
-  $("#bins").innerHTML = `<div class="bin ${soon ? "soon" : ""}">🗑️ ${esc(relDay(first))}: ${next.map((p) => `<i style="background:${esc(p.color)}"></i>${esc(p.name)}`).join(" ")}</div>`;
+  $("#bins").innerHTML = `<div class="bin ${soon ? "soon" : ""}"><span class="d">Afval</span><span>${esc(relDay(first).toLowerCase())}: ${next.map((p) => `<i style="background:${esc(p.color)}"></i>${esc(p.name)}`).join(" ")}</span></div>`;
+}
+
+function binsLine() {
+  const today = localDate();
+  const up = (state.bins?.data ?? []).filter((p) => p.date >= today);
+  if (!up.length) return "";
+  return `${esc(relDay(up[0].date))}: ${up.filter((p) => p.date === up[0].date).map((p) => esc(p.name)).join(", ")}`;
 }
 
 function renderBrief() {
-  $("#brief").textContent = state.board?.brief?.text ?? "";
+  const b = state.board?.brief;
+  $("#brief").innerHTML = b?.text
+    ? `<div class="label">Hermes zegt <em>${esc(new Date(b.at).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }))}</em></div><div class="txt">${esc(b.text)}</div>`
+    : `<div class="label">Hermes</div><div class="txt">Nog geen dagbericht. Tik op de gouden bol onderaan en vraag maar iets.</div>`;
 }
 
 // ---------- agenda ----------
+
+const initial = (s) => esc(String(s ?? "?").trim().charAt(0).toUpperCase() || "?");
+const TODAY_ROWS = 4;
 
 function renderAgenda() {
   const events = state.calendar?.data ?? [];
   $("#cal-demo").hidden = !state.calendar?.demo;
   const today = localDate();
   const now = Date.now();
-  let html = "";
-  for (let i = 0; i < 7; i++) {
-    const date = addDays(today, i);
-    const evs = events.filter((e) => eventDays(e).includes(date));
-    if (i > 0 && !evs.length) continue;
-    html += `<div class="day"><div class="day-head ${i === 0 ? "today" : ""}">${esc(i < 2 ? relDay(date) : dayName(date))}</div>`;
-    html += evs.length ? evs.map((e) => eventHtml(e, now)).join("") : `<div class="empty">Niets gepland 🎈</div>`;
-    html += `</div>`;
-  }
-  if (state.calendar?.error) html += `<div class="empty">⚠️ Agenda niet bereikbaar</div>`;
+
+  const todays = events.filter((e) => eventDays(e).includes(today));
+  const earlier = todays.filter((e) => !e.allDay && Date.parse(e.end) < now);
+  const timed = todays.filter((e) => !e.allDay && Date.parse(e.end) >= now);
+  const rows = [...timed, ...todays.filter((e) => e.allDay)];
+  // Room left → show the last earlier events too, faded, so the card isn't empty in the evening.
+  const before = earlier.slice(Math.max(0, earlier.length - Math.max(0, TODAY_ROWS - rows.length)));
+  const shown = rows.slice(0, TODAY_ROWS);
+  const n = todays.length;
+  $("#today-count").textContent = n ? `${n} ${n === 1 ? "ding" : "dingen"}` : "";
+  let html = before.map((e) => eventHtml(e, false, true)).join("") + shown.map((e, i) => eventHtml(e, i === 0 && !e.allDay)).join("");
+  const hidden = rows.length - shown.length;
+  if (!rows.length) html += `<div class="more-line">${n ? "Niets meer vandaag." : "Niets gepland vandaag."}</div>`;
+  const hiddenEarlier = earlier.length - before.length;
+  const bits = [hidden ? `+${hidden} meer` : "", hiddenEarlier ? `${hiddenEarlier} eerder` : ""].filter(Boolean);
+  if (bits.length) html += `<div class="more-line">${bits.join(" · ")}</div>`;
+  if (state.calendar?.error) html += `<div class="more-line">⚠️ Agenda niet bereikbaar</div>`;
   $("#agenda").innerHTML = html;
 
-  const cds = (state.board?.countdowns ?? []).slice(0, 4);
-  $("#countdowns").innerHTML = cds.map((c) => `<div class="cd">${esc(c.emoji)} ${esc(c.title)} · <b>${c.days === 0 ? "vandaag!" : c.days === 1 ? "morgen" : `nog ${c.days} dagen`}</b></div>`).join("");
+  // Binnenkort: the next days, one line per event.
+  const lines = [];
+  for (let i = 1; i < 8 && lines.length < 7; i++) {
+    const date = addDays(today, i);
+    events.filter((e) => eventDays(e).includes(date)).forEach((e, j) => {
+      if (lines.length >= 7) return;
+      const d = j ? "" : i === 1 ? "morgen" : dayName(date, { weekday: "short", day: "numeric" });
+      lines.push(`<div class="sl"><span class="d">${esc(d)}</span><span class="t">${e.allDay ? "" : esc(timeOf(e.start))}</span>
+        <span class="n" style="--c:${esc(e.color)}"><i></i>${esc(e.title)}</span></div>`);
+    });
+  }
+  $("#soon").innerHTML = lines.join("") || `<div class="empty">Een rustige week.</div>`;
+  renderCountdowns();
 }
 
-function eventHtml(e, now) {
-  const past = !e.allDay && Date.parse(e.end) < now;
-  return `<div class="ev ${past ? "past" : ""}" style="--c:${esc(e.color)}"><div class="t">${e.allDay ? "hele dag" : esc(timeOf(e.start))}</div>
-    <div class="n">${esc(e.title)}<small>${esc(e.calendar)}${e.location ? " · " + esc(e.location) : ""}</small></div></div>`;
+function eventHtml(e, next, past = false) {
+  return `<div class="ev ${next ? "next" : ""} ${past ? "past" : ""}"><div class="t">${e.allDay ? "hele dag" : esc(timeOf(e.start))}</div>
+    <span class="face" style="--c:${esc(e.color)}">${initial(e.calendar)}</span>
+    <div class="n">${next ? `<span class="next">VOLGENDE</span>` : ""}${esc(e.title)}${!next && e.location ? `<small>${esc(e.location)}</small>` : ""}</div></div>`;
+}
+
+function renderCountdowns() {
+  const cds = state.board?.countdowns ?? [];
+  if (!cds.length) return ($("#countdowns").innerHTML = "");
+  const i = Math.floor(Date.now() / 10_000) % cds.length;
+  const c = cds[i];
+  const when = c.days === 0 ? "vandaag!" : c.days === 1 ? "morgen" : `${c.days} dagen`;
+  $("#countdowns").innerHTML = `<span class="e">${esc(c.emoji)}</span><span>${esc(c.title)} ·</span> <b>${when}</b>
+    ${cds.length > 1 ? `<span class="pager">${cds.map((_, j) => `<i class="${j === i ? "on" : ""}"></i>`).join("")}</span>` : ""}`;
 }
 
 // ---------- people ----------
@@ -136,13 +181,13 @@ function eventHtml(e, now) {
 function ring(p, color) {
   const pct = p.total ? p.done / p.total : 0;
   const c = 2 * Math.PI * 28;
-  return `<svg class="ring" viewBox="0 0 60 60"><circle cx="30" cy="30" r="28" stroke="#eee5d3"/><circle cx="30" cy="30" r="28" stroke="${esc(color)}"
+  return `<svg class="ring" viewBox="0 0 60 60"><circle cx="30" cy="30" r="28" stroke="rgba(201,162,39,.25)"/><circle cx="30" cy="30" r="28" stroke="${esc(color)}"
     stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct)}" transform="rotate(-90 30 30)" stroke-linecap="round"/></svg>`;
 }
 
 const itemHtml = (kind, it, memberId) => `
   <button class="item ${it.done ? "done" : ""}" data-action="${kind}" data-id="${it.id}" data-member="${memberId ?? ""}" data-done="${it.done ? 1 : 0}">
-    <span class="check"></span><span class="e">${esc(it.emoji)}</span>${esc(it.title)}${it.points ? `<span class="p">+${it.points}⭐</span>` : ""}</button>`;
+    <span class="check"></span><span class="e">${esc(it.emoji)}</span>${esc(it.title)}${it.points ? `<span class="p">+${it.points}★</span>` : ""}</button>`;
 
 function renderPeople() {
   const b = state.board;
@@ -150,59 +195,70 @@ function renderPeople() {
   const kids = b.people.filter((p) => p.role === "child");
   const parents = b.people.filter((p) => p.role === "parent" && (p.chores.length || p.routines.length));
   const shown = [...kids, ...parents];
+  $("#tasks-sub").textContent = `vandaag · ${b.part === "morning" ? "ochtend" : "avond"} nu`;
   $("#kids").style.setProperty("--n", Math.max(1, Math.min(shown.length, 3)));
   $("#kids").innerHTML = shown.map((p) => {
     const routines = p.routines.filter((r) => r.part === b.part);
     const items = [...routines.map((r) => itemHtml("routine", r, p.id)), ...p.chores.map((c) => itemHtml("chore", c, p.id))];
-    return `<div class="kid" style="--c:${esc(p.color)}">
+    return `<div class="kid">
       <button class="kid-head" data-action="person" data-id="${p.id}">
         <div class="avatar">${esc(p.emoji)}${ring(p.progress, p.color)}</div>
-        <div class="kid-name">${esc(p.name)}</div><div class="pts">${p.points}⭐</div>
+        <span class="of">${p.progress.done} van ${p.progress.total}</span>
+        <span class="kid-row"><span class="kid-name">${esc(p.name)}</span><span class="koin">${p.points}</span></span>
       </button>
-      ${routines.length ? `<div class="part">${b.part === "morning" ? "☀️ Ochtend" : "🌙 Avond"}</div>` : ""}
       <div class="items">${items.join("") || `<div class="empty">Alles klaar! 🎉</div>`}</div>
     </div>`;
   }).join("");
 
   const shared = b.shared;
-  $("#shared").innerHTML = shared.length ? `<h2>Wie helpt?</h2><div class="items">${shared.map((c) => {
+  $("#shared").innerHTML = shared.length ? `<div class="label">Wie helpt?</div><div class="items">${shared.map((c) => {
     const by = c.doneBy && b.people.find((p) => p.id === c.doneBy);
     return `<button class="item ${c.done ? "done" : ""}" data-action="shared" data-id="${c.id}" data-done="${c.done ? 1 : 0}">
-      <span class="check"></span><span class="e">${esc(c.emoji)}</span>${esc(c.title)}<span class="p">${by ? esc(by.emoji + " " + by.name) : `+${c.points}⭐`}</span></button>`;
+      <span class="check"></span><span class="e">${esc(c.emoji)}</span>${esc(c.title)}<span class="p">${by ? esc(by.emoji + " " + by.name) : `+${c.points}★`}</span></button>`;
   }).join("")}</div>` : "";
 
   const pending = b.pendingRewards;
   $("#pending-badge").hidden = !pending;
   $("#pending-badge").textContent = pending;
+  renderCountdowns();
 }
 
 // ---------- side ----------
+
+const PLATE = `<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="12"/><circle cx="24" cy="24" r="7"/><path d="M5 9v8a3 3 0 0 0 6 0V9M8 17v22M43 9c-4 2-5 7-5 12h5M43 9v30"/></svg>`;
+const MOUNTAINS = `<svg viewBox="0 0 160 120" preserveAspectRatio="xMidYMid slice"><rect width="160" height="120" fill="#6b3a1c"/><circle cx="92" cy="46" r="22" fill="#fbf2df"/>
+  <path d="M30 120 62 66 96 120z" fill="#e9a66a"/><path d="M66 120 102 72 140 120z" fill="#f6dfb8"/></svg>`;
 
 function renderDinner() {
   const m = state.meals?.data;
   const today = localDate();
   const tonight = m?.meals.find((x) => x.date === today);
   const tomorrow = m?.meals.find((x) => x.date === addDays(today, 1));
-  $("#dinner").dataset.action = "open";
-  $("#dinner").dataset.view = "food";
-  $("#dinner").innerHTML = `
-    ${tonight?.image ? `<img src="${esc(tonight.image)}" alt="">` : `<div class="ph">🍽️</div>`}
-    <div><div class="lbl">Vanavond eten we</div><div class="ttl">${esc(tonight?.title ?? "Nog niet gepland")}</div>
-    <div class="sub">${tomorrow ? `Morgen: ${esc(tomorrow.title)}` : ""}${m?.shoppingOpen ? ` · 🛒 ${m.shoppingOpen} op de lijst` : ""}</div></div>`;
+  $("#dinner").innerHTML = `${PLATE}<span class="lbl">DINER</span>
+    <span><span class="ttl">${esc(tonight?.title ?? "Nog niet gepland")}</span>
+    <span class="sub">${tomorrow ? `morgen: ${esc(tomorrow.title)}` : ""}${m?.shoppingOpen ? ` · 🛒 ${m.shoppingOpen} op de lijst` : ""}</span></span>`;
 }
 
 function renderMemory() {
-  const photo = state.memory[0];
-  $("#memory").hidden = !photo;
-  if (!photo) return;
-  const idx = Math.floor(Date.now() / 60_000) % state.memory.length;
-  const p = state.memory[idx];
-  $("#memory").innerHTML = `<img src="/api/photos/${esc(p.id)}" alt=""><span>📸 ${p.yearsAgo ? `${p.yearsAgo} jaar geleden` : "Op deze dag"}</span>`;
+  const mem = state.memory;
+  const photo = mem.length ? mem[Math.floor(Date.now() / 60_000) % mem.length] : state.random[0];
+  if (!photo) {
+    $("#memory").innerHTML = `<div class="ph">${MOUNTAINS}</div><div class="cap"><b>Foto's</b><small>het familiealbum</small></div>`;
+    return;
+  }
+  const year = photo.date?.slice(0, 4);
+  const cap = photo.yearsAgo
+    ? `<b>Op deze dag, ${esc(year ?? "")}</b><small>${photo.yearsAgo === 1 ? "vorig jaar" : `${photo.yearsAgo} jaar geleden`}</small>`
+    : `<b>Uit het album</b><small>${photo.date ? esc(new Date(photo.date + "T12:00:00").toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" })) : ""}</small>`;
+  $("#memory").innerHTML = `<div class="ph"><img src="/api/photos/${esc(photo.id)}" alt=""><span class="open">Open</span></div><div class="cap">${cap}</div>`;
 }
 
 function renderNotes() {
-  const notes = (state.board?.notes ?? []).slice(0, 4);
-  $("#notes").innerHTML = notes.length ? notes.map(noteHtml).join("") : `<div class="empty">Nog geen notities</div>`;
+  const n = state.board?.notes?.[0];
+  const body = !n ? `<span class="empty">Nog geen briefje</span>`
+    : n.kind === "drawing" ? `<img src="${esc(n.image)}" alt="">` : esc(n.text);
+  $("#notes").innerHTML = `<div class="label">Het briefje</div><div class="slip-body">${body}</div>
+    <div class="slip-foot">→ ${n ? "Tik om te lezen" : "Tik om te schrijven"}</div>`;
 }
 
 const noteHtml = (n, i, _a, del = false) => `
@@ -216,13 +272,18 @@ function fmtLeft(ms) {
   return h ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
 }
 
+const STOPWATCH = `<svg viewBox="0 0 32 32"><circle cx="16" cy="18" r="11"/><path d="M16 18l4-5M13 4h6M16 4v3M25 8l2-2"/></svg>`;
 let clockSkew = 0;
 function renderTimers() {
   const timers = state.board?.timers ?? [];
   const now = Date.now() + clockSkew;
-  $("#timers").innerHTML = timers.map((t) => `
-    <div class="timer ${t.ends_at <= now ? "ring" : ""}"><span>⏲️ ${esc(t.label)}</span><b>${t.ends_at <= now ? "Klaar!" : fmtLeft(t.ends_at - now)}</b>
-    <button class="chip" data-action="del-timer" data-id="${t.id}">✕</button></div>`).join("");
+  const pill = $("#timer-pill");
+  const first = timers[0];
+  pill.classList.toggle("ring", timers.some((t) => t.ends_at <= now));
+  pill.innerHTML = first
+    ? `${STOPWATCH}${esc(first.label)} <b>${first.ends_at <= now ? "klaar!" : fmtLeft(first.ends_at - now)}</b>${timers.length > 1 ? ` +${timers.length - 1}` : ""}`
+    : `${STOPWATCH}TIMER`;
+  if (state.view === "timers") renderTimerList();
   const ringing = timers.filter((t) => t.ends_at <= now);
   const alarm = $("#alarm");
   if (ringing.length) {
@@ -232,6 +293,16 @@ function renderTimers() {
       <button data-action="stop-alarm" data-ids="${ringing.map((t) => t.id).join(",")}">Stop</button>`;
     beep();
   } else alarm.hidden = true;
+}
+
+/** Running timers inside the Timers overlay (the board only shows the header pill). */
+function renderTimerList() {
+  const el = $("#running-timers");
+  if (!el) return;
+  const now = Date.now() + clockSkew;
+  el.innerHTML = (state.board?.timers ?? []).map((t) => `
+    <div class="req"><span class="grow">⏲️ ${esc(t.label)}</span><b>${t.ends_at <= now ? "Klaar!" : fmtLeft(t.ends_at - now)}</b>
+    <button class="btn danger" data-action="del-timer" data-id="${t.id}">✕</button></div>`).join("");
 }
 
 let audio;
@@ -324,7 +395,7 @@ function viewWeek(el) {
     const evs = events.filter((e) => eventDays(e).includes(date));
     const meal = meals.find((m) => m.date === date);
     return `<div class="wd ${i === 0 ? "today" : ""}"><div class="day-head ${i === 0 ? "today" : ""}">${esc(dayName(date, { weekday: "short", day: "numeric" }))}</div>
-      ${evs.map((e) => eventHtml(e, 0)).join("") || `<div class="empty">—</div>`}
+      ${evs.map((e) => eventHtml(e, false, !e.allDay && Date.parse(e.end) < Date.now())).join("") || `<div class="empty">—</div>`}
       ${meal ? `<div class="meal">🍽️ ${esc(meal.title)}</div>` : ""}</div>`;
   }).join("")}</div>`;
 }
@@ -396,7 +467,7 @@ const TIMER_PRESETS = [["🥚", "Eitjes", 7], ["🍝", "Pasta", 10], ["🍕", "P
 
 function viewTimers(el) {
   el.dataset.static = "1";
-  el.innerHTML = `<div class="grid">${TIMER_PRESETS.map(([e, l, m]) => `<button class="tile" data-action="timer" data-label="${l}" data-min="${m}"><span>${e}</span>${l}<small>${m} min</small></button>`).join("")}</div>
+  el.innerHTML = `<div id="running-timers"></div><div class="grid">${TIMER_PRESETS.map(([e, l, m]) => `<button class="tile" data-action="timer" data-label="${l}" data-min="${m}"><span>${e}</span>${l}<small>${m} min</small></button>`).join("")}</div>
     <h2 class="section-title">Zelf instellen</h2>
     <div class="grid">${[1, 3, 5, 15, 20, 25, 60].map((m) => `<button class="tile" data-action="timer" data-label="Timer" data-min="${m}"><span>⏲️</span>${m} min</button>`).join("")}</div>`;
 }
@@ -438,7 +509,7 @@ function viewPhotos(el) {
   const photos = [...state.memory, ...state.random];
   el.innerHTML = photos.length
     ? `<div class="grid" style="grid-template-columns:repeat(4,1fr)">${photos.slice(0, 24).map((p) => `<img src="/api/photos/${esc(p.id)}" style="width:100%;height:180px;object-fit:cover;border-radius:14px" loading="lazy" alt="">`).join("")}</div>
-       <p><button class="btn primary" data-action="saver">▶️ Diavoorstelling</button></p>`
+       <p><button class="btn primary" data-action="saver">📰 Het dagblad</button></p>`
     : `<p class="empty">Koppel Immich (IMMICH_URL / IMMICH_API_KEY) om familiefoto's te tonen.</p>`;
 }
 
@@ -774,7 +845,7 @@ function renderAskBadge() {
 }
 
 // ---------- praat met hermes (mic) ----------
-// Tap 🎤 → record until a pause → server transcribes and asks Hermes (voice instructions) → the answer is
+// Tap the orb → record until a pause → server transcribes and asks Hermes (voice instructions) → the answer is
 // shown and spoken. Tapping again within 2 min continues the same conversation. Voice output: server voice
 // (TTS_URL) if configured, else Fully Kiosk's textToSpeech, else the browser's speechSynthesis.
 
@@ -815,7 +886,7 @@ async function voiceListen() {
     clearInterval(voice.meter);
     voiceRelease();
     if (token !== voice.token) return;
-    if (!heard) return voiceShow("🤔", "Ik hoorde niets. Tik op 🎤 en praat maar.", "error");
+    if (!heard) return voiceShow("🤔", "Ik hoorde niets. Tik op de gouden bol en praat maar.", "error");
     voiceSend(new Blob(chunks, { type: rec.mimeType || type || "audio/webm" }), token);
   };
   voice.rec = rec;
@@ -1181,26 +1252,91 @@ function wake() {
 }
 ["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, wake, { capture: true }));
 
+// The day screen: a front page of the family newspaper with a photo from the album. At night only a dim clock.
+const PAPER_NAME = "Goovaerts Dagblad";
+
 function startSaver() {
   const saver = $("#saver");
   saver.hidden = false;
-  saver.classList.toggle("night", isNight());
+  $("#paper").innerHTML = `<div id="np-mast" class="np-mast"></div><div id="np-line" class="np-line"></div>
+    <div class="np-body">
+      <section><div id="np-head" class="np-head"></div><div class="np-photo">${MOUNTAINS}<img id="saver-a" alt=""><img id="saver-b" alt=""></div><div id="np-cap" class="np-cap"></div></section>
+      <section id="np-day"></section>
+      <section id="np-side"></section>
+    </div>
+    <div class="np-foot"><span>Tik ergens om terug te keren</span><span>${PAPER_NAME.toUpperCase()} · PAGINA ÉÉN</span><span id="np-report-at"></span></div>`;
   const photos = [...state.memory, ...state.random];
-  const next = state.calendar?.data?.find((e) => (e.allDay ? e.start >= localDate() : Date.parse(e.start) > Date.now()));
-  $("#saver-next").textContent = next ? `${relDay(next.allDay ? next.start : localDate(new Date(next.start)))}${next.allDay ? "" : " " + timeOf(next.start)}: ${next.title}` : "";
   let i = 0, flip = false;
   const show = () => {
     saver.classList.toggle("night", isNight());
     renderClock();
+    paperFill(photos[(i - 1 + photos.length) % Math.max(1, photos.length)]);
     if (!photos.length || isNight()) return;
     const [a, b] = flip ? ["#saver-a", "#saver-b"] : ["#saver-b", "#saver-a"];
-    $(a).src = `/api/photos/${photos[i++ % photos.length].id}`;
-    $(a).onload = () => { $(a).classList.add("show"); $(b).classList.remove("show"); };
+    const p = photos[i++ % photos.length];
+    $(a).src = `/api/photos/${p.id}`;
+    $(a).onload = () => { $(a).classList.add("show"); $(b).classList.remove("show"); paperCaption(p); };
     flip = !flip;
   };
   show();
   clearInterval(saverTimer);
   saverTimer = setInterval(show, 12_000);
+}
+
+function paperCaption(p) {
+  const head = $("#np-head"), cap = $("#np-cap");
+  if (!head) return;
+  if (!p) {
+    head.innerHTML = `<h2>Het familiealbum</h2><em>koppel Immich voor foto's</em>`;
+    cap.textContent = "";
+    return;
+  }
+  head.innerHTML = p.yearsAgo
+    ? `<h2>${p.yearsAgo === 1 ? "Een jaar" : `${p.yearsAgo} jaar`} geleden vandaag</h2><em>uit het familiealbum</em>`
+    : `<h2>Uit het familiealbum</h2><em>${p.date ? esc(new Date(p.date + "T12:00:00").getFullYear()) : ""}</em>`;
+  cap.textContent = p.date ? new Date(p.date + "T12:00:00").toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "";
+}
+
+function paperFill(photo) {
+  if (!$("#np-mast")) return;
+  const now = new Date();
+  const h = now.getHours();
+  const part = h < 12 ? "Ochtend" : h < 18 ? "Middag" : "Avond";
+  const w = state.weather?.data;
+  const d0 = w?.days?.[0];
+  const doy = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000);
+  $("#np-mast").innerHTML = `
+    <div class="np-box"><div class="k">WEER</div><div class="v">${w ? `${WEATHER_ICON[w.now.condition] ?? ""} ${deg(w.now.temp)}` : "—"}</div>
+      <small>${w ? esc(WEATHER_WORD[w.now.condition] ?? "") : ""}${d0 ? ` · ${deg(d0.max)} / ${deg(d0.min)}` : ""}</small></div>
+    <div class="np-title"><span class="seal">🌙</span><h1><small>HET</small> ${PAPER_NAME.toUpperCase()}</h1><span class="seal">⭐</span></div>
+    <div class="np-box"><div class="k">${part.toUpperCase()}</div><div class="v">${esc(now.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }))}</div></div>`;
+  $("#np-line").innerHTML = `<span>Jaargang I · Nr. ${doy}</span><b>${esc(now.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}</b><span>${part}editie</span>`;
+  if (!$("#np-head").innerHTML) paperCaption(photo);
+
+  // The day ahead: what's left today, then tomorrow.
+  const events = state.calendar?.data ?? [];
+  const today = localDate();
+  const left = events.filter((e) => eventDays(e).includes(today) && (e.allDay || Date.parse(e.end) >= Date.now()));
+  const tomorrow = events.filter((e) => eventDays(e).includes(addDays(today, 1)));
+  const evs = [...left.map((e, j) => [e, j === 0 && !e.allDay]), ...(left.length < 3 ? tomorrow.slice(0, 3 - left.length).map((e) => [e, false, true]) : [])];
+  $("#np-day").innerHTML = `<div class="np-k">De dag</div>
+    <div class="np-sub">${left.length ? `Nog ${left.length === 1 ? "één ding" : `${left.length} dingen`} vandaag` : "Een rustige dag"}</div>
+    ${evs.map(([e, next, tmr]) => `<div class="np-ev"><div class="t">${tmr ? "morgen " : ""}${e.allDay ? "hele dag" : esc(timeOf(e.start))}${next ? "<span>VOLGENDE</span>" : ""}</div><div class="n">${esc(e.title)}</div></div>`).join("")}
+    <div class="np-k np-report-k">Het klusjesverslag</div>
+    <div class="np-report">${(state.board?.people ?? []).filter((p) => p.role === "child").map((p) => `
+      <div><div class="avatar">${esc(p.emoji)}${ring(p.progress, p.color)}</div><b>${esc(p.name)}</b>${p.progress.done} van ${p.progress.total}</div>`).join("")}</div>`;
+
+  const meal = state.meals?.data?.meals.find((x) => x.date === today);
+  const cd = state.board?.countdowns?.[0];
+  const note = state.board?.notes?.[0];
+  $("#np-side").innerHTML = `
+    <div class="np-block"><div class="np-k">Vanavond aan tafel</div><div class="np-sub">${esc(meal?.title ?? "Nog een verrassing")}</div></div>
+    ${cd ? `<div class="np-block"><div class="np-k">Aftellen</div><div class="np-big"><b>${cd.days}</b><span>${cd.days === 1 ? "dag" : "dagen"} tot<br><strong>${esc(cd.emoji)} ${esc(cd.title)}</strong></span></div></div>` : ""}
+    ${note ? `<div class="np-block"><div class="np-k">Het briefje</div>${note.kind === "drawing" ? `<img src="${esc(note.image)}" alt="" style="max-width:100%;max-height:120px">` : `<div style="font-style:italic;font-size:17px">${esc(note.text)}</div>`}</div>` : ""}
+    ${binsLine() ? `<div class="np-block"><div class="np-k">Afval buiten</div><div style="font-size:17px">${binsLine()}</div></div>` : ""}
+    ${state.board?.brief?.text ? `<div class="np-block"><div class="np-k">Hermes zegt</div><div style="font-style:italic;font-size:15px;line-height:1.35">${esc(state.board.brief.text)}</div></div>` : ""}`;
+  const next = events.find((e) => (e.allDay ? e.start >= today : Date.parse(e.start) > Date.now()));
+  $("#saver-next").textContent = next ? `${relDay(next.allDay ? next.start : localDate(new Date(next.start)))}${next.allDay ? "" : " " + timeOf(next.start)}: ${next.title}` : "";
 }
 
 setInterval(() => {
@@ -1239,10 +1375,13 @@ async function start() {
   });
   // Re-render periodic bits (agenda "past" fading, memory rotation) and reload once a night for updates.
   setInterval(() => { renderAgenda(); renderMemory(); }, 60_000);
+  setInterval(renderCountdowns, 10_000);
+
   setInterval(() => { const n = new Date(); if (n.getHours() === 4 && n.getMinutes() === 0) location.reload(); }, 60_000);
   // Deep link, e.g. /?view=map for a kiosk start page.
   const deep = new URLSearchParams(location.search).get("view");
-  if (deep && VIEWS[deep] && deep !== "person") open(deep);
+  if (deep === "dagblad") setTimeout(startSaver, 1500); // the newspaper, once data is in
+  else if (deep && VIEWS[deep] && deep !== "person") open(deep);
 }
 
 start();

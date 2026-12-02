@@ -189,6 +189,7 @@ export function mapHtml(res, { fresh = false } = {}) {
       <div class="mm-key"><svg viewBox="0 0 20 20" class="mm-dev mm-candle"><use href="#mm-candle"/></svg> licht uit</div>
       <div class="mm-key"><svg viewBox="0 0 20 20" class="mm-dev mm-media on"><use href="#mm-tv"/></svg> tv aan</div>
       <div class="mm-key"><svg viewBox="0 0 10 20" class="mm-keyfoot"><use href="#mm-foot"/></svg> beweging</div>
+      <button class="mm-close" data-action="open" data-view="house">Lichten &amp; scènes</button>
       <button class="mm-close" data-action="close">Kaart opvouwen</button>
     </aside>
     ${page("gelijkvloers", "Gelijkvloers", 1, "main")}

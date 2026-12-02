@@ -12,17 +12,22 @@ export class HttpError extends Error {
 
 const MAX_BODY = 5 * 1024 * 1024; // drawings are PNG data URLs
 
-export async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+export async function readBody(req: IncomingMessage, max = MAX_BODY): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY) throw new HttpError(413, "Request too large");
+    if (size > max) throw new HttpError(413, "Request too large");
     chunks.push(chunk);
   }
-  if (size === 0) return {};
+  return Buffer.concat(chunks);
+}
+
+export async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const raw = await readBody(req);
+  if (raw.length === 0) return {};
   try {
-    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const body = JSON.parse(raw.toString("utf8"));
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
     return body;
   } catch {

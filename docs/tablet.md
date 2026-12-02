@@ -5,6 +5,9 @@
    - Start URL: `https://family.talos.helderheid.be/` (or the LAN IP while testing)
    - Kiosk mode on; *Keep screen on*; *Screen orientation: landscape*
    - *Launch on boot*; *Reload on network reconnect*; *Autoplay audio* on (timer alarm)
+   - 🎤 talk to Hermes: *Web Content Settings → Enable Microphone Access* on (and allow the Android
+     microphone permission for Fully); *Advanced Web Settings → Enable JavaScript Interface* on (Plus) so
+     answers are spoken with Android's Dutch voice (Settings → Text-to-speech → Google, Nederlands (België))
    - Optional: *Motion detection* (camera) → screen on when someone walks by
 3. Settings → Display → screen timeout max; Battery: keep charging at 85 % (*Protect battery*) — it'll be plugged in 24/7.
 4. Mount landscape next to the kitchen; a magnetic wall mount + right-angle USB-C cable keeps it tidy.

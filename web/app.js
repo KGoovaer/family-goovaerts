@@ -291,9 +291,9 @@ function renderNotes() {
 }
 
 const noteHtml = (n, i, _a, del = false) => `
-  <div class="note" style="--nc:${esc(n.color)};--r:${(i % 3) - 1}deg">${del ? `<button class="del" data-action="del-note" data-id="${n.id}">✕</button>` : ""}
+  <div class="note ${del ? "editable" : ""}" ${del ? `data-action="edit-note" data-id="${n.id}"` : ""} style="--nc:${esc(n.color)};--r:${(i % 3) - 1}deg">${del ? `<button class="del" data-action="del-note" data-id="${n.id}">✕</button>` : ""}
     ${n.kind === "drawing" ? `<img src="${esc(n.image)}" alt="">${n.text ? esc(n.text) : ""}` : esc(n.text)}
-    <small>${esc(n.author)} · ${esc(new Date(n.at).toLocaleDateString(LOCALE, { day: "numeric", month: "short" }))}</small></div>`;
+    <small>${esc(n.author)} · ${esc(new Date(n.at).toLocaleDateString(LOCALE, { day: "numeric", month: "short" }))}${del ? " · ✏️ tik om te wijzigen" : ""}</small></div>`;
 
 function fmtLeft(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -390,6 +390,7 @@ function open(view, arg = null) {
   $("#overlay").hidden = false;
   $("#sheet-body").dataset.static = "";
   if (view === "week") { cal.anchor = localDate(); cal.mode = arg?.mode ?? "week"; cal.adding = null; }
+  if (view === "notes") { notesUi.mode = "draw"; notesUi.edit = null; }
   $(".sheet").classList.toggle("map-sheet", view === "map");
   mapFresh = view === "map";
   if (view === "map") { mapData = null; mapDrawnUntil = 0; } // never show last time's map: wait for fresh data so the ink is drawn again, every open
@@ -587,29 +588,50 @@ function calDay(events) {
 const NOTE_COLORS = ["#fff4a8", "#ffd6e0", "#d4f1d4", "#d6e9ff", "#ffe2c4"];
 const INK = ["#2b2a27", "#d9302b", "#2f6fc4", "#3f9a5b", "#8e44ad", "#e8892b"];
 
+// Notes: one big sheet to draw or type on. A saved drawing can be opened again (tap it in the list), drawn on further
+// and hung up again; every stroke can be undone.
+const notesUi = { mode: "draw", edit: null }; // edit: the saved note being changed
+
 function viewNotes(el) {
   el.dataset.static = "1";
+  const notes = state.board?.notes ?? [];
+  if (notesUi.mode === "list") {
+    el.innerHTML = `<div class="notes-top"><button class="btn primary" data-action="note-new">✏️ Nieuw briefje</button><span class="notes-count">${notes.length ? `${notes.length} ${notes.length === 1 ? "briefje" : "briefjes"} — tik er een om te wijzigen` : "Nog geen briefjes"}</span></div>
+      <div class="note-list">${notes.map((n, i) => noteHtml(n, i, null, true)).join("")}</div>`;
+    return;
+  }
   const people = state.board?.people ?? [];
+  const edit = notesUi.edit;
+  if (edit) pen.paper = edit.color;
   el.innerHTML = `
-    <div class="draw-wrap" style="height:430px">
+    <div class="draw-wrap">
       <div class="canvas-box" id="canvas-box"><canvas id="canvas"></canvas></div>
       <div class="tools">
-        <div class="swatches">${INK.map((c, i) => `<button class="swatch ${i === 0 ? "on" : ""}" data-ink="${c}" style="background:${c}"></button>`).join("")}</div>
-        <div class="swatches">${NOTE_COLORS.map((c, i) => `<button class="swatch ${i === 0 ? "on" : ""}" data-paper="${c}" style="background:${c}"></button>`).join("")}</div>
-        <textarea id="note-text" rows="2" placeholder="…of typ een briefje"></textarea>
-        <select id="note-author" class="btn"><option value="">Van wie?</option>${people.map((p) => `<option>${esc(p.emoji + " " + p.name)}</option>`).join("")}</select>
-        <button class="btn" data-action="clear-canvas">🧽 Wissen</button>
-        <button class="btn primary" data-action="save-note">📌 Ophangen</button>
+        <div class="tool-row">
+          <button class="btn" id="undo" data-action="undo-canvas" disabled>↩️ Ongedaan</button>
+          <button class="btn" data-action="clear-canvas">🧽 Wissen</button>
+        </div>
+        <div class="swatches">${INK.map((c) => `<button class="swatch ${c === pen.ink ? "on" : ""}" data-ink="${c}" style="background:${c}"></button>`).join("")}</div>
+        <div class="swatches ${edit?.kind === "drawing" ? "locked" : ""}">${NOTE_COLORS.map((c) => `<button class="swatch ${c === pen.paper ? "on" : ""}" data-paper="${c}" style="background:${c}"></button>`).join("")}</div>
+        <textarea id="note-text" rows="2" placeholder="…of typ een briefje">${esc(edit?.text ?? "")}</textarea>
+        <select id="note-author" class="btn"><option value="">Van wie?</option>${people.map((p) => { const v = `${p.emoji} ${p.name}`; return `<option ${v === edit?.author ? "selected" : ""}>${esc(v)}</option>`; }).join("")}</select>
+        <button class="btn" data-action="note-list">📋 Briefjes${notes.length ? ` (${notes.length})` : ""}</button>
+        <button class="btn primary" data-action="save-note">📌 ${edit ? "Opslaan" : "Ophangen"}</button>
+        ${edit ? `<button class="btn" data-action="note-new">✕ Niet wijzigen</button>` : ""}
       </div>
-    </div>
-    <div class="note-list">${(state.board?.notes ?? []).map((n, i) => noteHtml(n, i, null, true)).join("")}</div>`;
-  setupCanvas();
+    </div>`;
+  setupCanvas(edit?.kind === "drawing" ? edit.image : null);
 }
 
-let pen = { ink: INK[0], paper: NOTE_COLORS[0], dirty: false };
-function setupCanvas() {
+// Everything on the sheet is a list of operations (strokes and wipes) on top of an optional saved image, so undo is
+// just dropping the last one and drawing the rest again.
+const pen = { ink: INK[0], paper: NOTE_COLORS[0], ops: [], base: null, baseReady: false, ctx: null, width: 6, resize: null };
+
+/** (Re)sizes the drawing buffer to the sheet; the operations are kept, so a rotated or resized screen just redraws. */
+function canvasFit() {
   const canvas = $("#canvas");
   const box = $("#canvas-box");
+  if (!canvas || !box) return;
   const ratio = window.devicePixelRatio || 1;
   canvas.width = box.clientWidth * ratio;
   canvas.height = box.clientHeight * ratio;
@@ -617,29 +639,78 @@ function setupCanvas() {
   ctx.scale(ratio, ratio);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  ctx.lineWidth = 5;
-  pen.dirty = false;
-  box.style.setProperty("--nc", pen.paper);
-  let last = null;
-  const pos = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-  canvas.onpointerdown = (e) => { canvas.setPointerCapture(e.pointerId); last = pos(e); };
-  canvas.onpointermove = (e) => {
-    if (!last) return;
-    const p = pos(e);
-    ctx.strokeStyle = pen.ink;
-    ctx.beginPath(); ctx.moveTo(...last); ctx.lineTo(...p); ctx.stroke();
-    last = p;
-    pen.dirty = true;
-  };
-  canvas.onpointerup = canvas.onpointercancel = () => (last = null);
+  pen.ctx = ctx;
+  canvasRedraw();
 }
 
-/** Drawings are saved small: downscaled onto the paper colour as PNG. */
+function setupCanvas(baseSrc = null) {
+  const canvas = $("#canvas");
+  const box = $("#canvas-box");
+  pen.ops = [];
+  pen.base = null;
+  pen.baseReady = false;
+  canvasFit();
+  pen.resize?.disconnect();
+  pen.resize = new ResizeObserver(canvasFit);
+  pen.resize.observe(box);
+  box.style.setProperty("--nc", pen.paper);
+  if (baseSrc) {
+    const img = new Image();
+    img.onload = () => { pen.base = img; pen.baseReady = true; canvasRedraw(); };
+    img.src = baseSrc;
+  }
+  canvasChanged();
+
+  let stroke = null;
+  const pos = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  canvas.onpointerdown = (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    stroke = { ink: pen.ink, pts: [pos(e)] };
+    pen.ops.push(stroke);
+    canvasStroke(stroke, stroke.pts.length - 1);
+    canvasChanged();
+  };
+  canvas.onpointermove = (e) => {
+    if (!stroke) return;
+    stroke.pts.push(pos(e));
+    canvasStroke(stroke, stroke.pts.length - 1);
+  };
+  canvas.onpointerup = canvas.onpointercancel = () => (stroke = null);
+}
+
+/** Draws segment i of a stroke (a dot for the first point). */
+function canvasStroke(st, i) {
+  const ctx = pen.ctx;
+  ctx.strokeStyle = ctx.fillStyle = st.ink;
+  ctx.lineWidth = pen.width;
+  const [x, y] = st.pts[i];
+  if (i === 0) { ctx.beginPath(); ctx.arc(x, y, pen.width / 2, 0, Math.PI * 2); ctx.fill(); return; }
+  ctx.beginPath(); ctx.moveTo(...st.pts[i - 1]); ctx.lineTo(x, y); ctx.stroke();
+}
+
+function canvasRedraw() {
+  const canvas = $("#canvas");
+  if (!canvas || !pen.ctx) return;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  pen.ctx.clearRect(0, 0, w, h);
+  if (pen.baseReady) pen.ctx.drawImage(pen.base, 0, 0, w, h);
+  for (const op of pen.ops) {
+    if (op.wipe) pen.ctx.clearRect(0, 0, w, h);
+    else op.pts.forEach((_, i) => canvasStroke(op, i));
+  }
+}
+
+function canvasChanged() {
+  const undo = $("#undo");
+  if (undo) undo.disabled = !pen.ops.length;
+}
+
+/** Drawings are saved at 1024 px wide, on the paper colour, as PNG. */
 function canvasPng() {
   const src = $("#canvas");
   const out = document.createElement("canvas");
-  out.width = 480;
-  out.height = Math.round((480 * src.height) / src.width);
+  out.width = 1024;
+  out.height = Math.round((1024 * src.height) / src.width);
   const ctx = out.getContext("2d");
   ctx.fillStyle = pen.paper;
   ctx.fillRect(0, 0, out.width, out.height);
@@ -1447,17 +1518,39 @@ const ACTIONS = {
     await Promise.all(b.dataset.ids.split(",").map((id) => api("DELETE", `/api/timers/${id}`)));
     await refreshBoard();
   },
-  "clear-canvas": () => setupCanvas(),
+  "undo-canvas": () => { pen.ops.pop(); canvasRedraw(); canvasChanged(); },
+  "clear-canvas": () => { if (!pen.ops.length && !pen.baseReady) return; pen.ops.push({ wipe: true }); canvasRedraw(); canvasChanged(); },
+  "note-list": () => { notesUi.mode = "list"; renderView(true); },
+  "note-new": () => { notesUi.mode = "draw"; notesUi.edit = null; pen.paper = NOTE_COLORS[0]; renderView(true); },
+  "edit-note": (b) => {
+    const n = (state.board?.notes ?? []).find((x) => x.id === Number(b.dataset.id));
+    if (!n) return;
+    notesUi.mode = "draw";
+    notesUi.edit = n;
+    renderView(true);
+  },
   async "save-note"() {
     const text = $("#note-text").value.trim();
     const author = $("#note-author").value;
-    if (pen.dirty) await api("POST", "/api/notes", { kind: "drawing", image: canvasPng(), color: pen.paper, author, text });
-    else if (text) await api("POST", "/api/notes", { kind: "text", text, color: pen.paper, author });
+    const edit = notesUi.edit;
+    const drawing = pen.ops.length > 0 || edit?.kind === "drawing";
+    let body;
+    if (drawing) body = { kind: "drawing", image: canvasPng(), color: pen.paper, author, text };
+    else if (text) body = { kind: "text", text, color: pen.paper, author };
     else return toast("Teken of typ eerst iets ✏️");
+    if (edit) await api("PUT", `/api/notes/${edit.id}`, body);
+    else await api("POST", "/api/notes", body);
+    notesUi.edit = null;
     await refreshBoard();
     close();
   },
-  async "del-note"(b) { await api("DELETE", `/api/notes/${b.dataset.id}`); await refreshBoard(); $("#sheet-body").dataset.static = ""; renderView(true); },
+  async "del-note"(b, e) {
+    e.stopPropagation();
+    await api("DELETE", `/api/notes/${b.dataset.id}`);
+    await refreshBoard();
+    $("#sheet-body").dataset.static = "";
+    renderView(true);
+  },
   saver: () => { close(); startSaver(); },
   pin(b) {
     let v = b.dataset.v;

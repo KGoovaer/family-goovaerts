@@ -276,15 +276,25 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
     send(res, 200, store.ledger(id(mid)));
   });
 
-  r.on("POST", "/api/notes", async (req, res) => {
-    const body = await readJson(req);
+  /** Validates a note body (create and edit share it). */
+  const noteFields = (body: Record<string, unknown>) => {
     const kind = body.kind === "drawing" ? "drawing" : "text";
     const image = kind === "drawing" ? str(body.image, 4_000_000) : "";
     if (kind === "drawing" && !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(image)) throw new HttpError(400, "Drawing must be a PNG data URL");
     const text = str(body.text, 500);
     if (kind === "text" && !text) throw new HttpError(400, "Empty note");
     const color = /^#[0-9a-f]{6}$/i.test(String(body.color)) ? String(body.color) : "#fff4a8";
-    send(res, 201, store.addNote({ kind, text, image: image || null, color, author: str(body.author, 40) }));
+    return { kind, text, image: image || null, color, author: str(body.author, 40) } as const;
+  };
+
+  r.on("POST", "/api/notes", async (req, res) => {
+    send(res, 201, store.addNote(noteFields(await readJson(req))));
+  });
+
+  r.on("PUT", "/api/notes/:id", async (req, res, [nid]) => {
+    const note = store.updateNote(id(nid), noteFields(await readJson(req)));
+    if (!note) throw new HttpError(404, "Dat briefje bestaat niet meer");
+    send(res, 200, note);
   });
 
   r.on("DELETE", "/api/notes/:id", async (_req, res, [nid]) => {

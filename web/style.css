@@ -53,7 +53,7 @@ h2 { margin: 0 0 8px; font-size: 14px; letter-spacing: 0.24em; text-transform: u
 .top { display: flex; align-items: center; gap: 22px; position: relative; color: var(--on-bg); }
 .top::after { content: ""; position: absolute; left: 0; right: 0; bottom: -7px; height: 1.5px; background: linear-gradient(90deg, transparent, var(--gold) 12%, var(--gold) 88%, transparent); }
 .brand .word {
-  font-size: 31px; line-height: 1.05; letter-spacing: 0.32em; font-weight: 600;
+  font-size: 28px; line-height: 1.05; letter-spacing: 0.14em; font-weight: 600; white-space: nowrap;
   background: linear-gradient(180deg, var(--foil), var(--gold) 55%, #b8912a); -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 .brand small { display: block; margin-top: 3px; font-size: 12px; letter-spacing: 0.32em; color: var(--on-bg-2); }
@@ -360,59 +360,31 @@ h2 { margin: 0 0 8px; font-size: 14px; letter-spacing: 0.24em; text-transform: u
 @keyframes fly { to { transform: translate(var(--dx), var(--dy)) rotate(var(--rot)); opacity: 0; } }
 @keyframes pulse { to { transform: scale(1.03); } }
 
-/* --- screensaver: the family newspaper; at night only a dim clock --- */
-.saver { position: fixed; inset: 0; z-index: 20; background: var(--ground); padding: 10px; }
+/* --- screensaver: album photos full screen, a slim info strip; at night only a dim clock --- */
+.saver { position: fixed; inset: 0; z-index: 20; background: #000; }
 .night-clock { display: none; }
-.saver.night { background: #000; }
-.saver.night .paper { display: none; }
+.saver.night .photo { display: none; }
 .saver.night .night-clock { display: block; position: absolute; left: 34px; bottom: 26px; color: #fff; opacity: 0.35; font-size: 20px; }
 .saver.night .night-clock .time { font-size: 80px; color: #fff; }
-.paper { height: 100%; background: #f6ecd4; color: #231a12; border-radius: 4px; padding: 14px 28px 10px; display: grid; grid-template-rows: auto auto 1fr auto; overflow: hidden;
-  box-shadow: inset 0 0 60px rgba(120, 84, 30, 0.16), 0 0 0 1px #c9a227; }
-.np-mast { display: grid; grid-template-columns: 140px 1fr 140px; align-items: center; gap: 14px; border-top: 3px double #3a2c1c; border-bottom: 3px double #3a2c1c; padding: 8px 0; }
-.np-box { border: 1.5px solid #3a2c1c; outline: 1px solid #3a2c1c; outline-offset: 3px; text-align: center; padding: 4px; margin: 4px; }
-.np-box .k { font-size: 11px; letter-spacing: 0.24em; color: #0f4c4a; }
-.np-box .v { font-size: 34px; line-height: 1.1; }
-.np-box small { display: block; font-size: 12px; font-style: italic; color: #5a4a35; }
-.np-title { display: flex; align-items: center; justify-content: center; gap: 16px; }
-.np-title h1 { margin: 0; font-size: 54px; line-height: 1; font-weight: 600; letter-spacing: 0.01em; color: #4a1d4a; text-shadow: 2px 2px 0 #e8b93f; white-space: nowrap; }
-.np-title h1 small { font-size: 26px; }
-.seal { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font-size: 30px; background: radial-gradient(circle, #0f4c4a 60%, #0a302e 61%);
-  box-shadow: 0 0 0 3px #e8b93f, 0 0 0 5px #4a1d4a, 0 0 0 7px #e8b93f; }
-.np-line { display: flex; justify-content: space-between; font-size: 14px; letter-spacing: 0.22em; padding: 6px 0; border-bottom: 1px solid #3a2c1c; text-transform: uppercase; }
-.np-line b { font-weight: 600; }
-.np-body { display: grid; grid-template-columns: 1.45fr 1fr 0.95fr; gap: 0; min-height: 0; padding-top: 10px; }
-.np-body > section { padding: 0 16px; min-height: 0; overflow: hidden; }
-.np-body > section + section { border-left: 1px solid #3a2c1c; }
-.np-body > section:first-child { padding-left: 0; display: flex; flex-direction: column; }
-#np-day { display: flex; flex-direction: column; }
-#np-day .np-report-k { margin-top: auto; padding-top: 10px; border-top: 1px solid rgba(58, 44, 28, 0.35); }
-.np-body > section:last-child { padding-right: 0; }
-.np-head { display: flex; justify-content: space-between; align-items: baseline; }
-.np-head h2 { font-size: 30px; letter-spacing: 0; text-transform: none; color: #231a12; font-weight: 500; margin: 0 0 6px; }
-.np-head em { color: #5a4a35; font-size: 14px; }
-.np-photo { flex: 1; min-height: 0; position: relative; background: #6b3a1c; border: 1px solid #3a2c1c; overflow: hidden; }
-.np-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 2s; filter: sepia(0.15) contrast(1.05); }
-.np-photo img.show { opacity: 1; }
-.np-photo svg { width: 100%; height: 100%; }
-.np-photo::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 50px rgba(35, 26, 18, 0.45); pointer-events: none; }
-.np-cap { padding: 6px 0 2px; font-size: 15px; font-style: italic; color: #5a4a35; }
-.np-k { font-size: 13px; letter-spacing: 0.24em; color: #0f4c4a; font-weight: 600; text-transform: uppercase; margin: 0 0 4px; }
-.np-sub { font-size: 20px; font-weight: 600; margin-bottom: 6px; }
-.np-ev { padding: 6px 0; border-bottom: 1px solid rgba(58, 44, 28, 0.35); }
-.np-ev .t { font-size: 18px; color: #8a6a17; font-weight: 600; }
-.np-ev .t span { font-size: 11px; letter-spacing: 0.2em; border: 1.5px solid #231a12; padding: 0 4px; margin-left: 6px; color: #231a12; vertical-align: 3px; }
-.np-ev .n { font-size: 19px; }
-.np-block { padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid rgba(58, 44, 28, 0.35); }
-.np-block:last-child { border-bottom: 0; }
-.np-big { display: flex; align-items: center; gap: 12px; }
-.np-big b { font-size: 56px; line-height: 1; font-weight: 600; }
-.np-report { display: flex; gap: 18px; justify-content: space-around; margin-top: 4px; }
-.np-report div { text-align: center; font-size: 15px; }
-.np-report .avatar { width: 46px; height: 46px; font-size: 24px; margin: 4px auto; }
-.np-report b { display: block; font-size: 17px; }
-.np-foot { display: flex; justify-content: space-between; border-top: 1px solid #3a2c1c; padding-top: 6px; margin-top: 8px; font-size: 13px; font-style: italic; color: #5a4a35; }
-.np-foot span:nth-child(2) { font-style: normal; letter-spacing: 0.24em; }
+.photo { position: absolute; inset: 0; overflow: hidden; background: #000; }
+.ph-layer { position: absolute; inset: 0; opacity: 0; transition: opacity 2s; }
+.ph-layer.show { opacity: 1; }
+.ph-layer img { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* the whole photo, never cropped; a blurred copy fills the bars */
+.ph-layer .bg { object-fit: cover; filter: blur(28px) brightness(0.55); transform: scale(1.15); }
+.ph-layer .fg { object-fit: contain; }
+.ph-empty { display: none; position: absolute; inset: 0; place-items: center; color: rgba(255, 255, 255, 0.5); font-size: 22px; }
+.photo.empty .ph-empty { display: grid; }
+.ph-info { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-end; gap: 28px; padding: 40px 30px 18px;
+  color: #fff; background: linear-gradient(transparent, rgba(0, 0, 0, 0.55)); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7); }
+.ph-clock .time { font-size: 56px; line-height: 1; font-weight: 600; }
+.ph-clock .date { font-size: 17px; opacity: 0.85; margin-top: 2px; }
+.ph-meta { display: flex; flex-direction: column; gap: 3px; font-size: 17px; opacity: 0.9; min-width: 0; }
+.ph-meta span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 520px; }
+.ph-meta small { opacity: 0.75; }
+.ph-meta i { font-style: normal; display: inline-block; width: 30px; }
+.ph-cap { margin-left: auto; text-align: right; font-size: 15px; opacity: 0.85; font-style: italic; }
+.ph-cap b { display: block; font-style: normal; font-size: 18px; }
 
 /* --- Kaart: the house as a magical parchment map --- */
 .sheet.map-sheet { width: 100vw; height: 100vh; border-radius: 0; background: #2a1d12; }

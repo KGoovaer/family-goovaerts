@@ -1,7 +1,7 @@
 ---
 name: family-dashboard
 description: "Family kitchen wall dashboard: agenda, chores, points, rewards, notes, timers, lights, daily brief."
-version: 0.1.0
+version: 0.2.0
 author: KGoovaer
 license: MIT
 platforms: [linux, macos]
@@ -29,6 +29,10 @@ Answer from it; fields with `demo: true` are sample data, say so.
 - Agenda: `POST /api/calendar/events` `{"title","date":"YYYY-MM-DD","time":"HH:MM","durationMin":60,"calendar":"<name>"}`; omit time for all-day.
   `calendar` is one of `summary.calendars` (one per person, e.g. a kid's name): pick the person the event is for;
   omit it for the default (first) calendar. An unknown name returns 400 with the valid names; retry with one of those.
+- Recurring agenda item ("elke woensdag", "om de twee weken", "elk jaar"): same call plus `"repeat"`, one of
+  `daily`, `weekdays`, `weekly`, `biweekly`, `monthly`, `yearly`; `date` is the first occurrence.
+  For other patterns send `"rrule"` instead, e.g. `"FREQ=WEEKLY;BYDAY=MO,WE"` or `"FREQ=MONTHLY;BYDAY=1SA"` (first Saturday).
+  End it with `"until":"YYYY-MM-DD"` or `"count":N`; omit both to repeat forever (fine for school-year activities only if the family says so; ask when unclear).
 - Note on the wall: `POST /api/notes` `{"text","author":"Hermes"}`.
 - Timer: `POST /api/timers` `{"label","minutes"}`.
 - Points: `POST /api/members/{id}/points` `{"delta","reason"}`; ids from `GET /api/board` → `people`.

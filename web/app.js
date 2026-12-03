@@ -70,6 +70,8 @@ function renderClock() {
   const hm = now.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
   $("#time").textContent = hm;
   $("#saver-time").textContent = hm;
+  $("#saver-clock").textContent = hm;
+  $("#saver-date").textContent = now.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" });
   $("#date").textContent = now.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" });
 }
 
@@ -633,6 +635,8 @@ async function adminSettings() {
     <div class="actions"><button type="button" class="btn primary" data-action="save-pin">PIN wijzigen</button></div></form>
   <form class="form" id="event-form"><label>Nieuwe afspraak<input name="title" placeholder="Wat?"></label><label>Datum<input name="date" type="date" value="${localDate()}"></label>
     <label>Uur (leeg = hele dag)<input name="time" type="time"></label>
+    <label>Herhalen<select name="repeat">${[["none", "Niet"], ["daily", "Elke dag"], ["weekdays", "Elke weekdag"], ["weekly", "Elke week"], ["biweekly", "Om de twee weken"], ["monthly", "Elke maand"], ["yearly", "Elk jaar"]].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label>
+    <label>Herhalen tot (leeg = altijd)<input name="until" type="date"></label>
     ${s?.calendars?.length > 1 ? `<label>Voor wie?<select name="calendar">${s.calendars.map((c) => `<option value="${esc(c.label)}">${esc(c.label)}</option>`).join("")}</select></label>` : ""}
     <div class="actions"><button type="button" class="btn primary" data-action="add-event" ${s?.integrations.calendar ? "" : "disabled"}>📅 Toevoegen</button></div></form>
   <p><button class="btn" data-action="reload">🔄 Herladen</button></p>`;
@@ -1253,90 +1257,52 @@ function wake() {
 }
 ["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, wake, { capture: true }));
 
-// The day screen: a front page of the family newspaper with a photo from the album. At night only a dim clock.
-const PAPER_NAME = "Goovaerts Dagblad";
-
+// The idle screen: album photos, full screen, with a small strip of clock, weather and what's next. At night only a dim clock.
 function startSaver() {
   const saver = $("#saver");
   saver.hidden = false;
-  $("#paper").innerHTML = `<div id="np-mast" class="np-mast"></div><div id="np-line" class="np-line"></div>
-    <div class="np-body">
-      <section><div id="np-head" class="np-head"></div><div class="np-photo">${MOUNTAINS}<img id="saver-a" alt=""><img id="saver-b" alt=""></div><div id="np-cap" class="np-cap"></div></section>
-      <section id="np-day"></section>
-      <section id="np-side"></section>
-    </div>
-    <div class="np-foot"><span>Tik ergens om terug te keren</span><span>${PAPER_NAME.toUpperCase()} · PAGINA ÉÉN</span><span id="np-report-at"></span></div>`;
   const photos = [...state.memory, ...state.random];
+  $("#photo").classList.toggle("empty", !photos.length);
   let i = 0, flip = false;
   const show = () => {
     saver.classList.toggle("night", isNight());
     renderClock();
-    paperFill(photos[(i - 1 + photos.length) % Math.max(1, photos.length)]);
+    saverInfo();
     if (!photos.length || isNight()) return;
     const [a, b] = flip ? ["#saver-a", "#saver-b"] : ["#saver-b", "#saver-a"];
     const p = photos[i++ % photos.length];
-    $(a).src = `/api/photos/${p.id}`;
-    $(a).onload = () => { $(a).classList.add("show"); $(b).classList.remove("show"); paperCaption(p); };
+    const src = `/api/photos/${p.id}`;
+    const fg = $(`${a} .fg`);
+    fg.onload = () => { $(`${a} .bg`).src = src; $(a).classList.add("show"); $(b).classList.remove("show"); saverCaption(p); };
+    fg.src = src;
     flip = !flip;
   };
   show();
   clearInterval(saverTimer);
-  saverTimer = setInterval(show, 12_000);
+  saverTimer = setInterval(show, 15_000);
 }
 
-function paperCaption(p) {
-  const head = $("#np-head"), cap = $("#np-cap");
-  if (!head) return;
-  if (!p) {
-    head.innerHTML = `<h2>Het familiealbum</h2><em>koppel Immich voor foto's</em>`;
-    cap.textContent = "";
-    return;
-  }
-  head.innerHTML = p.yearsAgo
-    ? `<h2>${p.yearsAgo === 1 ? "Een jaar" : `${p.yearsAgo} jaar`} geleden vandaag</h2><em>uit het familiealbum</em>`
-    : `<h2>Uit het familiealbum</h2><em>${p.date ? esc(new Date(p.date + "T12:00:00").getFullYear()) : ""}</em>`;
-  cap.textContent = p.date ? new Date(p.date + "T12:00:00").toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "";
+function saverCaption(p) {
+  const when = p.date ? new Date(p.date + "T12:00:00").toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" }) : "";
+  $("#saver-cap").innerHTML = p.yearsAgo
+    ? `<b>${p.yearsAgo === 1 ? "Een jaar" : `${p.yearsAgo} jaar`} geleden vandaag</b>${esc(when)}`
+    : esc(when);
 }
 
-function paperFill(photo) {
-  if (!$("#np-mast")) return;
-  const now = new Date();
-  const h = now.getHours();
-  const part = h < 12 ? "Ochtend" : h < 18 ? "Middag" : "Avond";
+function saverInfo() {
   const w = state.weather?.data;
   const d0 = w?.days?.[0];
-  const doy = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000);
-  $("#np-mast").innerHTML = `
-    <div class="np-box"><div class="k">WEER</div><div class="v">${w ? `${WEATHER_ICON[w.now.condition] ?? ""} ${deg(w.now.temp)}` : "—"}</div>
-      <small>${w ? esc(WEATHER_WORD[w.now.condition] ?? "") : ""}${d0 ? ` · ${deg(d0.max)} / ${deg(d0.min)}` : ""}</small></div>
-    <div class="np-title"><span class="seal">🌙</span><h1><small>HET</small> ${PAPER_NAME.toUpperCase()}</h1><span class="seal">⭐</span></div>
-    <div class="np-box"><div class="k">${part.toUpperCase()}</div><div class="v">${esc(now.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }))}</div></div>`;
-  $("#np-line").innerHTML = `<span>Jaargang I · Nr. ${doy}</span><b>${esc(now.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}</b><span>${part}editie</span>`;
-  if (!$("#np-head").innerHTML) paperCaption(photo);
-
-  // The day ahead: what's left today, then tomorrow.
   const events = state.calendar?.data ?? [];
   const today = localDate();
-  const left = events.filter((e) => eventDays(e).includes(today) && (e.allDay || Date.parse(e.end) >= Date.now()));
-  const tomorrow = events.filter((e) => eventDays(e).includes(addDays(today, 1)));
-  const evs = [...left.map((e, j) => [e, j === 0 && !e.allDay]), ...(left.length < 3 ? tomorrow.slice(0, 3 - left.length).map((e) => [e, false, true]) : [])];
-  $("#np-day").innerHTML = `<div class="np-k">De dag</div>
-    <div class="np-sub">${left.length ? `Nog ${left.length === 1 ? "één ding" : `${left.length} dingen`} vandaag` : "Een rustige dag"}</div>
-    ${evs.map(([e, next, tmr]) => `<div class="np-ev"><div class="t">${tmr ? "morgen " : ""}${e.allDay ? "hele dag" : esc(timeOf(e.start))}${next ? "<span>VOLGENDE</span>" : ""}</div><div class="n">${esc(e.title)}</div></div>`).join("")}
-    <div class="np-k np-report-k">Het klusjesverslag</div>
-    <div class="np-report">${(state.board?.people ?? []).filter((p) => p.role === "child").map((p) => `
-      <div><div class="avatar">${esc(p.emoji)}${ring(p.progress, p.color)}</div><b>${esc(p.name)}</b>${p.progress.done} van ${p.progress.total}</div>`).join("")}</div>`;
-
-  const meal = state.meals?.data?.meals.find((x) => x.date === today);
-  const cd = state.board?.countdowns?.[0];
-  const note = state.board?.notes?.[0];
-  $("#np-side").innerHTML = `
-    <div class="np-block"><div class="np-k">Vanavond aan tafel</div><div class="np-sub">${esc(meal?.title ?? "Nog een verrassing")}</div></div>
-    ${cd ? `<div class="np-block"><div class="np-k">Aftellen</div><div class="np-big"><b>${cd.days}</b><span>${cd.days === 1 ? "dag" : "dagen"} tot<br><strong>${esc(cd.emoji)} ${esc(cd.title)}</strong></span></div></div>` : ""}
-    ${note ? `<div class="np-block"><div class="np-k">Het briefje</div>${note.kind === "drawing" ? `<img src="${esc(note.image)}" alt="" style="max-width:100%;max-height:120px">` : `<div style="font-style:italic;font-size:17px">${esc(note.text)}</div>`}</div>` : ""}
-    ${binsLine() ? `<div class="np-block"><div class="np-k">Afval buiten</div><div style="font-size:17px">${binsLine()}</div></div>` : ""}
-    ${state.board?.brief?.text ? `<div class="np-block"><div class="np-k">Hermes zegt</div><div style="font-style:italic;font-size:15px;line-height:1.35">${esc(state.board.brief.text)}</div></div>` : ""}`;
   const next = events.find((e) => (e.allDay ? e.start >= today : Date.parse(e.start) > Date.now()));
+  const meal = state.meals?.data?.meals.find((x) => x.date === today);
+  const bits = [
+    w ? `<span><i>${WEATHER_ICON[w.now.condition] ?? ""}</i>${deg(w.now.temp)}${d0 ? ` <small>${deg(d0.max)} / ${deg(d0.min)}</small>` : ""}</span>` : "",
+    next ? `<span><i>📅</i>${esc(relDay(next.allDay ? next.start : localDate(new Date(next.start))))}${next.allDay ? "" : " " + esc(timeOf(next.start))} · ${esc(next.title)}</span>` : "",
+    meal?.title && new Date().getHours() < 20 ? `<span><i>🍽️</i>${esc(meal.title)}</span>` : "",
+    (state.bins?.data ?? []).some((p) => p.date >= today && p.date <= addDays(today, 1)) ? `<span><i>🗑️</i>${binsLine()}</span>` : "",
+  ].filter(Boolean);
+  $("#saver-meta").innerHTML = bits.join("");
   $("#saver-next").textContent = next ? `${relDay(next.allDay ? next.start : localDate(new Date(next.start)))}${next.allDay ? "" : " " + timeOf(next.start)}: ${next.title}` : "";
 }
 
@@ -1381,7 +1347,7 @@ async function start() {
   setInterval(() => { const n = new Date(); if (n.getHours() === 4 && n.getMinutes() === 0) location.reload(); }, 60_000);
   // Deep link, e.g. /?view=map for a kiosk start page.
   const deep = new URLSearchParams(location.search).get("view");
-  if (deep === "dagblad") setTimeout(startSaver, 1500); // the newspaper, once data is in
+  if (deep === "fotos" || deep === "dagblad") setTimeout(startSaver, 1500); // the photo screen, once data is in
   else if (deep && VIEWS[deep] && deep !== "person") open(deep);
 }
 

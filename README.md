@@ -16,8 +16,9 @@ built from scratch on the food-planner stack.
 - **Photos**: Immich "on this day" polaroid on the board
 - **Vraag**: type (or dictate) a question on the tablet; Hermes researches it asynchronously, answers stay in a thread you can follow up on
 - **Hermes**: writes a daily brief shown on the board and can add events, chores, countdowns ([docs/hermes.md](docs/hermes.md))
-- Idle → *Het Goovaerts Dagblad*, a newspaper front page (album photo, the day ahead, dinner, countdown,
-  chore report); 22:00–06:30 → dimmed clock. `/?view=dagblad` opens it directly
+- Idle → album photos full screen (whole photo, blurred fill around it) with a slim strip: clock, weather,
+  next appointment, dinner, bins; 22:00–06:30 → dimmed clock. `/?view=fotos` opens it directly
+- Agenda items can repeat (daily, weekdays, weekly, every two weeks, monthly, yearly, or any RRULE via Hermes)
 
 Parents manage everything on the wall under **Ouders** (PIN).
 

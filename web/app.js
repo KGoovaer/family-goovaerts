@@ -123,6 +123,8 @@ function renderBrief() {
 const initial = (s) => esc(String(s ?? "?").trim().charAt(0).toUpperCase() || "?");
 const TODAY_ROWS = 4;
 
+const overflows = (el) => el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 1;
+
 function renderAgenda() {
   const events = state.calendar?.data ?? [];
   $("#cal-demo").hidden = !state.calendar?.demo;
@@ -133,19 +135,30 @@ function renderAgenda() {
   const earlier = todays.filter((e) => !e.allDay && Date.parse(e.end) < now);
   const timed = todays.filter((e) => !e.allDay && Date.parse(e.end) >= now);
   const rows = [...timed, ...todays.filter((e) => e.allDay)];
-  // Room left → show the last earlier events too, faded, so the card isn't empty in the evening.
-  const before = earlier.slice(Math.max(0, earlier.length - Math.max(0, TODAY_ROWS - rows.length)));
-  const shown = rows.slice(0, TODAY_ROWS);
   const n = todays.length;
   $("#today-count").textContent = n ? `${n} ${n === 1 ? "ding" : "dingen"}` : "";
-  let html = before.map((e) => eventHtml(e, false, true)).join("") + shown.map((e, i) => eventHtml(e, i === 0 && !e.allDay)).join("");
-  const hidden = rows.length - shown.length;
-  if (!rows.length) html += `<div class="more-line">${n ? "Niets meer vandaag." : "Niets gepland vandaag."}</div>`;
-  const hiddenEarlier = earlier.length - before.length;
-  const bits = [hidden ? `+${hidden} meer` : "", hiddenEarlier ? `${hiddenEarlier} eerder` : ""].filter(Boolean);
-  if (bits.length) html += `<div class="more-line">${bits.join(" · ")}</div>`;
-  if (state.calendar?.error) html += `<div class="more-line">⚠️ Agenda niet bereikbaar</div>`;
-  $("#agenda").innerHTML = html;
+
+  // The card has a fixed height, so fit what is shown to it: as many upcoming rows as fit (with a "+n meer" line),
+  // then faded earlier ones while there is still room, so the card isn't empty in the evening.
+  const agenda = $("#agenda");
+  const html = (nBefore, nShown) => {
+    const before = nBefore ? earlier.slice(earlier.length - nBefore) : [];
+    const shown = rows.slice(0, nShown);
+    let h = before.map((e) => eventHtml(e, false, true)).join("") + shown.map((e, i) => eventHtml(e, i === 0 && !e.allDay)).join("");
+    if (!rows.length) h += `<div class="more-line">${n ? "Niets meer vandaag." : "Niets gepland vandaag."}</div>`;
+    const bits = [rows.length > nShown ? `+${rows.length - nShown} meer` : "", earlier.length > nBefore ? `${earlier.length - nBefore} eerder` : ""].filter(Boolean);
+    if (bits.length) h += `<div class="more-line">${bits.join(" · ")}</div>`;
+    if (state.calendar?.error) h += `<div class="more-line">⚠️ Agenda niet bereikbaar</div>`;
+    return h;
+  };
+  let nShown = rows.length, nBefore = 0;
+  agenda.innerHTML = html(nBefore, nShown);
+  while (overflows(agenda) && nShown > 1) agenda.innerHTML = html(nBefore, --nShown);
+  while (nBefore < earlier.length && nBefore + nShown < TODAY_ROWS) {
+    agenda.innerHTML = html(nBefore + 1, nShown);
+    if (overflows(agenda)) { agenda.innerHTML = html(nBefore, nShown); break; }
+    nBefore++;
+  }
 
   // Binnenkort: the next days, one line per event.
   const lines = [];
@@ -158,7 +171,12 @@ function renderAgenda() {
         <span class="n" style="--c:${esc(e.color)}"><i></i>${esc(e.title)}</span></div>`);
     });
   }
-  $("#soon").innerHTML = lines.join("") || `<div class="empty">Een rustige week.</div>`;
+  const soon = $("#soon");
+  const card = soon.closest(".soon");
+  const soonHtml = (k) => lines.slice(0, k).join("") + (k < lines.length ? `<div class="more-line">+${lines.length - k} meer</div>` : "") || `<div class="empty">Een rustige week.</div>`;
+  let k = lines.length;
+  soon.innerHTML = soonHtml(k);
+  while (k > 1 && overflows(card)) soon.innerHTML = soonHtml(--k);
   renderCountdowns();
 }
 
@@ -337,7 +355,7 @@ function confetti(x, y) {
 }
 
 function renderAll() {
-  renderAskBadge(); renderBrief(); renderAgenda(); renderPeople(); renderDinner(); renderMemory(); renderNotes(); renderTimers();
+  renderAskBadge(); renderBrief(); renderPeople(); renderDinner(); renderAgenda(); renderMemory(); renderNotes(); renderTimers();
   if (state.view) renderView();
 }
 
@@ -365,6 +383,7 @@ function open(view, arg = null) {
   if (view === "week") { cal.anchor = localDate(); cal.mode = arg?.mode ?? "week"; cal.adding = null; }
   $(".sheet").classList.toggle("map-sheet", view === "map");
   mapFresh = view === "map";
+  if (view === "map") { mapData = null; mapDrawnUntil = 0; } // never show last time's map: wait for fresh data so the ink is drawn again, every open
   document.querySelectorAll(".dock button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   renderView(true);
   if (view === "house") pollHouse();
@@ -387,7 +406,7 @@ function renderView(first = false) {
   if (!v) return;
   if (!first && ["notes", "admin", "timers", "ask", "food", "week"].includes(state.view) && $("#sheet-body").dataset.static) return;
   $("#sheet-title").textContent = v.title;
-  v.render($("#sheet-body"));
+  v.render($("#sheet-body"), first);
 }
 
 // ---------- agenda overlay: dag / week / maand ----------
@@ -649,6 +668,8 @@ let mapFresh = false;
 let mapTimer = null;
 let mapEdit = false; // parent is dragging icons to where the devices really are
 let mapDrag = null;
+let mapDrawnUntil = 0; // the map is being drawn: polls must not re-render (that would cut the animation short)
+const MAP_DRAW_MS = 2600;
 const mapPinning = () => mapEdit && !state.pin;
 async function pollMap() {
   clearTimeout(mapTimer);
@@ -658,10 +679,12 @@ async function pollMap() {
   mapTimer = setTimeout(pollMap, 4000);
 }
 
-function viewMap(el) {
+function viewMap(el, first = false) {
   if (mapPinning()) return pinPad(el);
   if (!mapData) { el.innerHTML = `<div class="mm"><div class="mm-empty">De kaart tekent zich…</div></div>`; return; }
+  if (!first && Date.now() < mapDrawnUntil) return;
   el.innerHTML = mapHtml(mapData, { fresh: mapFresh, edit: mapEdit });
+  if (mapFresh) mapDrawnUntil = Date.now() + MAP_DRAW_MS;
   mapFresh = false;
 }
 
@@ -1544,7 +1567,29 @@ function wake() {
   lastTouch = Date.now();
   if (!$("#saver").hidden) { $("#saver").hidden = true; clearInterval(saverTimer); }
 }
-["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, wake, { capture: true }));
+document.addEventListener("keydown", wake, { capture: true });
+
+// The tap that wakes the screen only wakes it: once the saver is gone, that same touch would otherwise land on whatever
+// lies beneath (a chore, a door) and fire it. Swallow the rest of that gesture, including the synthesized click.
+let wakeTap = false;
+document.addEventListener("pointerdown", (e) => {
+  if (!$("#saver").hidden) {
+    wakeTap = true;
+    setTimeout(() => (wakeTap = false), 10_000); // safety net
+    e.preventDefault();
+    e.stopPropagation();
+  }
+  wake();
+}, { capture: true });
+["pointerup", "pointercancel", "mousedown", "mouseup", "touchstart", "touchend", "click"].forEach((type) =>
+  document.addEventListener(type, (e) => {
+    if (!wakeTap) return;
+    e.preventDefault();
+    e.stopPropagation();
+    // The gesture is over once the finger lifts; the synthesized click follows right after it.
+    if (type === "pointerup" || type === "pointercancel") setTimeout(() => (wakeTap = false), 400);
+    if (type === "click") wakeTap = false;
+  }, { capture: true, passive: false }));
 
 // The idle screen: album photos, full screen, with a small strip of clock, weather and what's next. At night only a dim clock.
 function startSaver() {
@@ -1622,8 +1667,11 @@ async function start() {
   every(20_000, () => safe(refreshBoard));
   every(5 * 60_000, () => refresh("calendar", "/api/calendar?days=14", renderAgenda));
   every(15 * 60_000, () => refresh("weather", "/api/weather", renderWeather));
-  every(60 * 60_000, () => refresh("bins", "/api/bins", renderBins));
-  every(10 * 60_000, () => refresh("meals", "/api/meals", renderDinner));
+  every(60 * 60_000, () => refresh("bins", "/api/bins", () => { renderBins(); renderAgenda(); }));
+  every(10 * 60_000, () => refresh("meals", "/api/meals", () => { renderDinner(); renderAgenda(); }));
+  // The agenda is fitted to its card: do it again once web fonts are in and when the window changes size.
+  document.fonts?.ready.then(renderAgenda);
+  addEventListener("resize", renderAgenda);
   every(60 * 60_000, async () => {
     state.memory = (await get("/api/photos/today").catch(() => null))?.data ?? [];
     state.random = (await get("/api/photos/random").catch(() => null))?.data ?? [];

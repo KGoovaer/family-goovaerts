@@ -12,7 +12,7 @@ built from scratch on the food-planner stack.
 - **Weather** (Home Assistant or Open-Meteo) and **bin pickups** (Recycle!)
 - **Notes**: finger-drawn or typed sticky notes; **timers** with a full-screen alarm
 - **Huis**: Home Assistant lights/scenes/covers
-- **Kaart**: the house as a magical parchment map ("De Sluipwegwijzer", traced from the building plans): candles per light (tap to toggle), TVs, footprints where motion/occupancy sensors fire, open doors/windows, room temperature, who's home (`person.*`). The HET HUIS door opens it. Deep link: `/?view=map`
+- **Kaart**: the house as a magical parchment map ("De Sluipwegwijzer", traced from the building plans): candles per light (tap to toggle), TVs, footprints where motion/occupancy sensors fire, open doors/windows, room temperature, who's home (`person.*`). The HET HUIS door opens it. Parents can drag icons to where the devices really stand (✎ kaart schikken, PIN; drag outside the house = automatic again). Deep link: `/?view=map`
 - **Photos**: Immich "on this day" polaroid on the board
 - **Vraag**: type (or dictate) a question on the tablet; Hermes researches it asynchronously, answers stay in a thread you can follow up on
 - **Hermes**: writes a daily brief shown on the board and can add events, chores, countdowns ([docs/hermes.md](docs/hermes.md))

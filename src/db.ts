@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS asks (
   run_id TEXT, error TEXT, seen INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS map_spots (entity_id TEXT PRIMARY KEY, x REAL NOT NULL, y REAL NOT NULL);
 `;
 
 // --- generic config tables ---
@@ -406,6 +407,19 @@ export class Store {
 
   setSetting(key: string, value: string): void {
     this.db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
+  }
+
+  // --- Kaart: where a parent dragged each device (metres on its floor plan) ---
+
+  mapSpots(): Record<string, [number, number]> {
+    const rows = this.db.prepare("SELECT entity_id, x, y FROM map_spots").all() as { entity_id: string; x: number; y: number }[];
+    return Object.fromEntries(rows.map((r) => [r.entity_id, [r.x, r.y]]));
+  }
+
+  /** null → back to the automatic layout. */
+  setMapSpot(entityId: string, spot: [number, number] | null): void {
+    if (!spot) this.db.prepare("DELETE FROM map_spots WHERE entity_id = ?").run(entityId);
+    else this.db.prepare("INSERT INTO map_spots (entity_id, x, y) VALUES (?, ?, ?) ON CONFLICT(entity_id) DO UPDATE SET x = excluded.x, y = excluded.y").run(entityId, ...spot);
   }
 }
 

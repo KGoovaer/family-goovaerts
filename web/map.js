@@ -99,39 +99,50 @@ function footprints(spot, k, seed) {
   return `<g class="mm-feet">${out}</g>`;
 }
 
-function deviceUse(d, kind, x, y, s) {
-  const cls = `mm-dev mm-${kind} ${d.on ? "on" : ""} ${d.unavailable ? "gone" : ""}`;
+function deviceUse(d, kind, x, y, s, edit, placed) {
+  const cls = `mm-dev mm-${kind} ${d.on ? "on" : ""} ${d.unavailable ? "gone" : ""} ${edit ? "mm-drag" : ""} ${placed ? "placed" : ""}`;
   const title = `${d.name}${d.title ? ` — ${d.title}` : ""}`;
   const sym = kind === "candle" ? "mm-candle" : d.tv ? "mm-tv" : "mm-note";
-  return `<g class="${cls}" data-action="map-toggle" data-id="${esc(d.id)}" role="button" aria-label="${esc(title)}">
+  // Edit mode: no toggling; the centre is what gets saved when the icon is dropped.
+  const act = edit ? `data-cx="${(x + s / 2).toFixed(2)}" data-cy="${(y + s / 2).toFixed(2)}"` : `data-action="map-toggle"`;
+  return `<g class="${cls}" ${act} data-id="${esc(d.id)}" role="button" aria-label="${esc(title)}">
     <rect x="${x}" y="${y}" width="${s}" height="${s}" fill="transparent"/>
     ${d.on && kind === "candle" ? `<circle class="mm-halo" cx="${x + s / 2}" cy="${y + s * 0.32}" r="${s * 0.42}"/>` : ""}
     <use href="#${sym}" x="${x + s * 0.08}" y="${y + s * 0.02}" width="${s * 0.84}" height="${s * 0.84}"/>
+    ${edit ? `<rect class="mm-drag-box" x="${x}" y="${y}" width="${s}" height="${s}" rx="${s * 0.15}"/>` : ""}
     <title>${esc(title)}</title></g>`;
 }
 
-function roomSvg(id, geo, room, k) {
+/** Devices a parent placed sit where they were dropped (centre, metres); the rest keep the automatic grid.
+ *  Returns [room, icons]: icons go in a layer above every room, so one dropped across a wall stays tappable. */
+function roomSvg(id, geo, room, k, placed, edit) {
   const [sx, sy, sw] = geo.spot;
   const devices = [...room.lights.map((d) => [d, "candle"]), ...room.media.map((d) => [d, "media"])];
   const size = Math.min(0.95 * k, sw / Math.max(1, Math.min(devices.length, 3)));
   const labelH = 0.55 * k + (room.temperature != null || room.open.length ? 0.35 * k : 0);
-  const spots = layout(geo.spot, devices.length, size, labelH);
+  const auto = devices.filter(([d]) => !placed[d.id]);
+  const grid = layout(geo.spot, auto.length, size, labelH);
+  const icon = ([d, kind]) => {
+    const p = placed[d.id];
+    if (p) return deviceUse(d, kind, p[0] - size / 2, p[1] - size / 2, size, edit, true);
+    const [x, y] = grid[auto.findIndex(([a]) => a === d)];
+    return deviceUse(d, kind, x, y, size, edit, false);
+  };
   const fs = 0.3 * k;
   const label = room.label.length > 16 && sw < 3 ? room.label.split(" ").pop() : room.label;
   const sub = [room.temperature != null ? `${String(room.temperature).replace(".", ",")}°` : "", ...room.open.map((o) => `${o} open`)].filter(Boolean).join(" · ");
   const playing = room.media.find((m) => m.on && m.title);
   const isLit = room.lights.some((l) => l.on);
-  return `<g class="mm-room ${geo.outside ? "outside" : ""} ${isLit ? "lit" : ""}" data-room="${id}">
+  return [`<g class="mm-room ${geo.outside ? "outside" : ""} ${isLit ? "lit" : ""}" data-room="${id}">
     <polygon class="mm-floor" points="${pts(geo.poly)}"/>
     ${room.motion ? footprints(geo.spot, k, id.length) : ""}
     <text class="mm-label" x="${sx + sw / 2}" y="${sy + fs * 1.1}" font-size="${fs}">${esc(label)}</text>
     ${sub ? `<text class="mm-sub ${room.open.length ? "warn" : ""}" x="${sx + sw / 2}" y="${sy + fs * 2.2}" font-size="${fs * 0.78}">${esc(sub)}</text>` : ""}
-    ${devices.map(([d, kind], i) => deviceUse(d, kind, spots[i][0], spots[i][1], size)).join("")}
     ${playing ? `<text class="mm-sub" x="${sx + sw / 2}" y="${geo.spot[1] + geo.spot[3] - 0.08}" font-size="${fs * 0.72}">“${esc(playing.title.slice(0, 22))}”</text>` : ""}
-  </g>`;
+  </g>`, devices.map(icon).join("")];
 }
 
-function floorSvg(floor, rooms, k) {
+function floorSvg(floor, rooms, k, placed, edit) {
   const plan = PLAN[floor];
   const byId = new Map(rooms.map((r) => [r.id, r]));
   const stairs = plan.stairs.map(([x, y, w, h, horiz]) => {
@@ -145,9 +156,12 @@ function floorSvg(floor, rooms, k) {
   const voids = (plan.voids ?? []).map((p) => `<polygon class="mm-void" points="${pts(p)}"/>`).join("");
   const doors = plan.doors.map(([x, y, w]) => `<path class="mm-door" d="M${x} ${y}h${w}"/>`).join("");
   const walls = Object.values(plan.rooms).map((g) => `<polygon pathLength="1" class="mm-wall ${g.outside ? "outside" : ""}" points="${pts(g.poly)}"/>`).join("");
-  return `<svg class="mm-plan mm-${floor}" viewBox="${-PAD} ${-PAD} ${VIEW.w} ${VIEW.h}" preserveAspectRatio="xMidYMid meet">
+  return `<svg class="mm-plan mm-${floor}" data-floor="${floor}" viewBox="${-PAD} ${-PAD} ${VIEW.w} ${VIEW.h}" preserveAspectRatio="xMidYMid meet">
     <g filter="url(#mm-rough)">${voids}<g class="mm-ink">${walls}<rect pathLength="1" class="mm-outer" x="0" y="0" width="8" height="12"/>${stairs}</g>${doors}</g>
-    ${Object.entries(plan.rooms).map(([id, geo]) => roomSvg(id, geo, byId.get(id) ?? { label: id, lights: [], media: [], open: [], temperature: null }, k)).join("")}
+    ${(() => {
+      const parts = Object.entries(plan.rooms).map(([id, geo]) => roomSvg(id, geo, byId.get(id) ?? { label: id, lights: [], media: [], open: [], temperature: null }, k, placed, edit));
+      return parts.map(([room]) => room).join("") + `<g class="mm-devs">${parts.map(([, icons]) => icons).join("")}</g>`;
+    })()}
     <text class="mm-street" x="4" y="${12 + PAD * 0.75}" font-size="${0.28 * k}">straatkant</text>
   </svg>`;
 }
@@ -169,28 +183,34 @@ function elsewhereHtml(rooms) {
   </div>`).join("")}`;
 }
 
-/** Whole map screen. `data` is the /api/map payload. */
-export function mapHtml(res, { fresh = false } = {}) {
+/** Whole map screen. `res` is the /api/map payload (+ `spots`: entity → [x, y]). `edit`: drag icons to place them. */
+export function mapHtml(res, { fresh = false, edit = false } = {}) {
   const data = res?.data;
   if (!data) {
     return `<div class="mm"><button class="mm-close" data-action="close">✕</button><div class="mm-empty">De kaart blijft leeg… ${esc(res?.error ?? "Home Assistant niet bereikbaar")}</div></div>`;
   }
   const byFloor = (f) => data.rooms.filter((r) => r.floor === f);
   const page = (f, label, k, cls) => `<section class="mm-page ${cls}">
-      <h3>${label} <small>· ${cls === "small" ? `${lit(byFloor(f))} 🕯️` : candles(lit(byFloor(f)))}</small></h3>${floorSvg(f, byFloor(f), k)}</section>`;
+      <h3>${label} <small>· ${cls === "small" ? `${lit(byFloor(f))} 🕯️` : candles(lit(byFloor(f)))}</small></h3>${floorSvg(f, byFloor(f), k, res.spots ?? {}, edit)}</section>`;
   const motion = data.rooms.some((r) => r.motion);
-  return `${DEFS}<div class="mm ${fresh ? "fresh" : ""}">
-    <aside class="mm-side">
-      <div class="mm-cartouche"><small>De</small><b>Sluipwegwijzer</b><span>van ons huis</span>${res.demo ? `<em class="mm-demo">demo — koppel Home Assistant</em>` : ""}</div>
-      <h3>Wie is waar</h3>${peopleHtml(data.people)}
-      ${motion ? `<p class="mm-hint">👣 voetstappen: er beweegt iets</p>` : ""}
-      <h3>Legende</h3>
+  const legend = edit
+    ? `<h3>Schikken</h3>
+      <p class="mm-hint mm-edit-hint">Sleep een kaars, tv of noot naar waar ze echt staat.<br>Sleep ze buiten het huis om ze terug automatisch te zetten.</p>
+      <button class="mm-close mm-done" data-action="map-edit-done">Klaar met schikken</button>`
+    : `<h3>Legende</h3>
       <div class="mm-key"><svg viewBox="0 0 20 20" class="mm-dev mm-candle on"><use href="#mm-candle"/></svg> licht aan <i>— tik om te wisselen</i></div>
       <div class="mm-key"><svg viewBox="0 0 20 20" class="mm-dev mm-candle"><use href="#mm-candle"/></svg> licht uit</div>
       <div class="mm-key"><svg viewBox="0 0 20 20" class="mm-dev mm-media on"><use href="#mm-tv"/></svg> tv aan</div>
       <div class="mm-key"><svg viewBox="0 0 10 20" class="mm-keyfoot"><use href="#mm-foot"/></svg> beweging</div>
+      <button class="mm-link" data-action="map-edit">✎ kaart schikken</button>
       <button class="mm-close" data-action="open" data-view="house">Lichten &amp; scènes</button>
-      <button class="mm-close" data-action="close">Kaart opvouwen</button>
+      <button class="mm-close" data-action="close">Kaart opvouwen</button>`;
+  return `${DEFS}<div class="mm ${fresh ? "fresh" : ""} ${edit ? "editing" : ""}">
+    <aside class="mm-side">
+      <div class="mm-cartouche"><small>De</small><b>Sluipwegwijzer</b><span>van ons huis</span>${res.demo ? `<em class="mm-demo">demo — koppel Home Assistant</em>` : ""}</div>
+      <h3>Wie is waar</h3>${peopleHtml(data.people)}
+      ${motion ? `<p class="mm-hint">👣 voetstappen: er beweegt iets</p>` : ""}
+      ${legend}
     </aside>
     ${page("gelijkvloers", "Gelijkvloers", 1, "main")}
     ${page("verdieping", "Verdieping", 1, "main")}

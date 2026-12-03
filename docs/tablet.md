@@ -7,7 +7,8 @@
    - *Launch on boot*; *Reload on network reconnect*; *Autoplay audio* on (timer alarm)
    - 🎤 talk to Hermes: *Web Content Settings → Enable Microphone Access* on (and allow the Android
      microphone permission for Fully); *Advanced Web Settings → Enable JavaScript Interface* on (Plus) so
-     answers are spoken with Android's Dutch voice (Settings → Text-to-speech → Google, Nederlands (België))
+     answers are spoken with Android's Dutch voice (Settings → Text-to-speech → Google, Nederlands (België)).
+     Simpler and more reliable: give the dashboard a server voice (`TTS_URL`, see [tts-server](tts-server/README.md)); the tablet then just plays audio. Test it under Ouders → Instellingen → 🔊 Test
    - Optional: *Motion detection* (camera) → screen on when someone walks by
 3. Settings → Display → screen timeout max; Battery: keep charging at 85 % (*Protect battery*) — it'll be plugged in 24/7.
 4. Mount landscape next to the kitchen; a magnetic wall mount + right-angle USB-C cable keeps it tidy.

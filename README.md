@@ -66,7 +66,7 @@ All integrations are optional; unconfigured ones show demo data (`DEMO_MODE=off`
 | `FOOD_PLANNER_URL` | food-planner base URL (cluster-internal is fine; images are proxied) |
 | `HERMES_URL`, `HERMES_API_KEY` | "Vraag" screen: Hermes API server (`API_SERVER_*` in `~/.hermes/.env`, port 8642) |
 | `STT_API_KEY` (+ `STT_URL`, `STT_MODEL`) | 🎤 talk to Hermes: speech-to-text, any OpenAI-compatible `/audio/transcriptions`. Default Groq (`https://api.groq.com/openai/v1`, `whisper-large-v3-turbo`); OpenAI or a local speaches server work too (`STT_URL` without key) |
-| `TTS_URL` (+ `TTS_API_KEY`, `TTS_MODEL`, `TTS_VOICE`) | optional server voice for spoken answers (OpenAI-compatible `/audio/speech`); unset = the tablet's own Android voice via Fully Kiosk |
+| `TTS_URL` (+ `TTS_API_KEY`, `TTS_MODEL`, `TTS_VOICE`) | server voice for spoken answers (OpenAI-compatible `/audio/speech`), so the tablet only plays audio. [`docs/tts-server`](docs/tts-server/README.md) is a free offline Flemish one (Piper). Unset = the tablet's own voice (Fully Kiosk / WebView), which is silent when the tablet has none. Parents can test it under Ouders → Instellingen |
 | `IMMICH_URL`, `IMMICH_API_KEY`, `IMMICH_ALBUM_ID` | photos; album makes every photo (on this day + screensaver) come from that album only |
 
 ### Google Calendar

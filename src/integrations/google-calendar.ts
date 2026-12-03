@@ -11,8 +11,48 @@ import { addDays, TZ } from "../dates.ts";
 export type CalendarDef = { id: string; label: string; color: string };
 export type CalEvent = {
   id: string; calendar: string; title: string; color: string;
-  start: string; end: string; allDay: boolean; location: string;
+  start: string; end: string; allDay: boolean; location: string; recurring: boolean;
 };
+
+/** How a new event repeats. `repeat` is a preset; `rrule` (RFC 5545, e.g. "FREQ=WEEKLY;BYDAY=MO,WE") wins over it. */
+export type Repeat = { repeat?: string; rrule?: string; until?: string; count?: number };
+
+export const REPEATS: Record<string, string> = {
+  daily: "FREQ=DAILY",
+  weekdays: "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+  weekly: "FREQ=WEEKLY",
+  biweekly: "FREQ=WEEKLY;INTERVAL=2",
+  monthly: "FREQ=MONTHLY",
+  yearly: "FREQ=YEARLY",
+};
+
+const RRULE = /^FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(;(INTERVAL|BYDAY|BYMONTHDAY|BYMONTH|BYSETPOS|WKST)=[A-Z0-9,+-]+)*$/;
+
+/** The `RRULE:` line for Google, null for a one-off event. Throws a readable error on bad input. */
+export function recurrenceRule(r: Repeat, start: { date: string; time?: string | null }): string | null {
+  const preset = r.repeat?.trim().toLowerCase();
+  let rule = r.rrule?.trim().toUpperCase().replace(/^RRULE:/, "") || (preset && preset !== "none" ? REPEATS[preset] : "");
+  if (preset && preset !== "none" && !r.rrule && !rule) throw new Error(`Unknown repeat "${r.repeat}"; use one of: ${Object.keys(REPEATS).join(", ")}`);
+  if (!rule) return null;
+  if (!RRULE.test(rule) || /;(COUNT|UNTIL)=/.test(rule)) throw new Error(`Invalid rrule "${r.rrule}"; e.g. FREQ=WEEKLY;BYDAY=MO,WE (put the end in until/count)`);
+  if (r.until) {
+    if (r.until < start.date) throw new Error("until is before the first date");
+    // All-day: a plain date. Timed: RFC 5545 wants UTC, so the end of that local day.
+    rule += start.time ? `;UNTIL=${endOfLocalDayUtc(r.until)}` : `;UNTIL=${r.until.replaceAll("-", "")}`;
+  } else if (r.count) {
+    rule += `;COUNT=${r.count}`;
+  }
+  return `RRULE:${rule}`;
+}
+
+/** 23:59:59 local time in TZ on `date`, as an RFC 5545 UTC stamp (20270630T215959Z). */
+export function endOfLocalDayUtc(date: string): string {
+  const guess = new Date(`${date}T23:59:59Z`);
+  const off = new Intl.DateTimeFormat("en-US", { timeZone: TZ, timeZoneName: "longOffset" }).formatToParts(guess).find((p) => p.type === "timeZoneName")!.value;
+  const m = /GMT([+-])(\d{2}):(\d{2})/.exec(off);
+  const mins = m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
+  return new Date(guess.getTime() - mins * 60_000).toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
+}
 
 type ServiceAccount = { client_email: string; private_key: string };
 
@@ -129,10 +169,12 @@ export class GoogleCalendar {
     return this.calendars.find((c) => c.id.toLowerCase() === n || c.label.toLowerCase() === n);
   }
 
-  async addEvent(input: { title: string; date: string; time?: string | null; durationMin?: number; calendar?: string }): Promise<CalEvent> {
+  async addEvent(input: { title: string; date: string; time?: string | null; durationMin?: number; calendar?: string } & Repeat): Promise<CalEvent> {
     const cal = this.pick(input.calendar);
     if (!cal) throw new Error(`Unknown calendar: ${input.calendar}`);
     const body: Record<string, unknown> = { summary: input.title };
+    const rule = recurrenceRule(input, input);
+    if (rule) body.recurrence = [rule];
     if (input.time) {
       const start = `${input.date}T${input.time}:00`;
       const end = new Date(Date.parse(`${input.date}T${input.time}:00Z`) + (input.durationMin ?? 60) * 60_000).toISOString().slice(0, 19);
@@ -148,7 +190,7 @@ export class GoogleCalendar {
 }
 
 type GoogleEvent = {
-  id: string; status?: string; summary?: string; location?: string;
+  id: string; status?: string; summary?: string; location?: string; recurringEventId?: string; recurrence?: string[];
   start: { date?: string; dateTime?: string }; end: { date?: string; dateTime?: string };
 };
 
@@ -164,17 +206,18 @@ export function toEvent(e: GoogleEvent, cal: CalendarDef): CalEvent {
     end: (e.end.dateTime ?? e.end.date)!,
     allDay,
     location: e.location ?? "",
+    recurring: Boolean(e.recurringEventId || e.recurrence?.length),
   };
 }
 
 export function demoEvents(from: string): CalEvent[] {
   const ev = (d: number, title: string, time: string | null, calendar: string, color: string, mins = 60): CalEvent => {
     const date = addDays(from, d);
-    if (!time) return { id: `demo-${d}-${title}`, calendar, color, title, start: date, end: addDays(date, 1), allDay: true, location: "" };
+    if (!time) return { id: `demo-${d}-${title}`, calendar, color, title, start: date, end: addDays(date, 1), allDay: true, location: "", recurring: false };
     const [h, m] = time.split(":").map(Number);
     const endMin = h * 60 + m + mins;
     const end = `${String(Math.floor(endMin / 60)).padStart(2, "0")}:${String(endMin % 60).padStart(2, "0")}`;
-    return { id: `demo-${d}-${title}`, calendar, color, title, start: `${date}T${time}:00`, end: `${date}T${end}:00`, allDay: false, location: "" };
+    return { id: `demo-${d}-${title}`, calendar, color, title, start: `${date}T${time}:00`, end: `${date}T${end}:00`, allDay: false, location: "", recurring: false };
   };
   return [
     ev(0, "Zwemles", "16:30", "Kinderen", "#e8892b"),

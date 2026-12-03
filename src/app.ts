@@ -13,7 +13,7 @@ import { Store, isTable } from "./db.ts";
 import { countdowns, currentPart, peopleToday } from "./board.ts";
 import { TtlCache } from "./cache.ts";
 import { isDate, today, TZ } from "./dates.ts";
-import { GoogleCalendar, demoEvents } from "./integrations/google-calendar.ts";
+import { GoogleCalendar, demoEvents, recurrenceRule, type Repeat } from "./integrations/google-calendar.ts";
 import { HomeAssistant, demoDevices } from "./integrations/home-assistant.ts";
 import { demoMap, toggleable } from "./integrations/house-map.ts";
 import { Immich, isAssetId } from "./integrations/immich.ts";
@@ -517,7 +517,22 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
     const calendar = str(body.calendar, 200) || undefined;
     const cal = integ.calendar.pick(calendar);
     if (!cal) throw new HttpError(400, `Onbekende agenda "${calendar}". Kies uit: ${integ.calendar.calendars.map((c) => c.label).join(", ")}`);
-    const ev = await integ.calendar.addEvent({ title, date: body.date, time, durationMin: Number(body.durationMin) || 60, calendar: cal.id });
+    const repeat: Repeat = { repeat: str(body.repeat, 20) || undefined, rrule: str(body.rrule, 200) || undefined };
+    if (body.until != null && body.until !== "") {
+      if (!isDate(body.until)) throw new HttpError(400, "until must be YYYY-MM-DD");
+      repeat.until = body.until;
+    }
+    if (body.count != null && body.count !== "") {
+      const count = Number(body.count);
+      if (!Number.isInteger(count) || count < 1 || count > 730) throw new HttpError(400, "count must be 1..730");
+      repeat.count = count;
+    }
+    try {
+      recurrenceRule(repeat, { date: body.date, time });
+    } catch (e) {
+      throw new HttpError(400, (e as Error).message);
+    }
+    const ev = await integ.calendar.addEvent({ title, date: body.date, time, durationMin: Number(body.durationMin) || 60, calendar: cal.id, ...repeat });
     cache.clear("calendar:");
     send(res, 201, ev);
   });

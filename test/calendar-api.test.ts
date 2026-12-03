@@ -17,6 +17,7 @@ const env = {
 let server: Server;
 let base: string;
 const posted: string[] = [];
+const bodies: any[] = [];
 const realFetch = globalThis.fetch;
 
 before(async () => {
@@ -29,6 +30,7 @@ before(async () => {
     if (u.includes("oauth2")) return Response.json({ access_token: "tok", expires_in: 3600 });
     if (init?.method === "POST") {
       posted.push(decodeURIComponent(u.split("/calendars/")[1].split("/")[0]));
+      bodies.push(JSON.parse(String(init.body)));
       return Response.json({ id: "e1", summary: "x", start: { date: "2026-12-05" }, end: { date: "2026-12-06" } });
     }
     return Response.json({ items: [] });
@@ -61,5 +63,32 @@ test("unknown calendar is rejected with the valid names instead of landing on th
   const r = await call("POST", "/api/calendar/events", { title: "Zwemles", date: "2026-12-05", calendar: "Gezin" });
   assert.equal(r.status, 400);
   assert.match(r.body.error, /Papa, Jutta, Jenno/);
+  assert.deepEqual(posted, []);
+});
+
+test("recurring events: presets, custom rrule, end by date or count", async () => {
+  bodies.length = 0;
+  const ok = async (b: object) => assert.equal((await call("POST", "/api/calendar/events", { title: "Zwemles", date: "2026-12-05", ...b })).status, 201);
+  await ok({ time: "10:00", repeat: "weekly" });
+  await ok({ repeat: "biweekly", until: "2027-06-30" });
+  await ok({ time: "10:00", repeat: "weekly", until: "2027-06-30" });
+  await ok({ time: "18:00", rrule: "FREQ=WEEKLY;BYDAY=MO,WE", count: 10 });
+  await ok({ time: "18:00", repeat: "none" });
+  assert.deepEqual(bodies.map((b) => b.recurrence), [
+    ["RRULE:FREQ=WEEKLY"],
+    ["RRULE:FREQ=WEEKLY;INTERVAL=2;UNTIL=20270630"],
+    ["RRULE:FREQ=WEEKLY;UNTIL=20270630T215959Z"], // 23:59:59 Brussels summer time, in UTC
+    ["RRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10"],
+    undefined,
+  ]);
+  assert.equal(bodies[0].start.timeZone, "Europe/Brussels");
+});
+
+test("bad repeat input is a 400 and nothing is created", async () => {
+  posted.length = 0;
+  for (const b of [{ repeat: "hourly" }, { rrule: "FREQ=SECONDLY" }, { rrule: "FREQ=DAILY;COUNT=3" }, { repeat: "weekly", until: "2026-01-01" }, { repeat: "weekly", count: 0 }]) {
+    const r = await call("POST", "/api/calendar/events", { title: "x", date: "2026-12-05", ...b });
+    assert.equal(r.status, 400, JSON.stringify(b));
+  }
   assert.deepEqual(posted, []);
 });

@@ -14,7 +14,7 @@
 <body>
   <div id="app">
     <header class="top">
-      <div class="brand"><div class="word">GOOVAERTS</div><small>FAMILIEPORTAAL</small></div>
+      <div class="brand"><div class="word">GOOVAERTS-WILLEMS</div><small>FAMILIEPORTAAL</small></div>
       <button id="timer-pill" class="timer-pill" data-action="open" data-view="timers"></button>
       <div id="weather" class="weather"></div>
       <div class="when"><div id="date" class="date"></div><div id="time" class="time">--:--</div></div>
@@ -87,7 +87,16 @@
 
   <div id="alarm" class="alarm" hidden></div>
   <div id="saver" class="saver" hidden>
-    <div id="paper" class="paper"></div>
+    <div id="photo" class="photo">
+      <div id="saver-a" class="ph-layer"><img class="bg" alt=""><img class="fg" alt=""></div>
+      <div id="saver-b" class="ph-layer"><img class="bg" alt=""><img class="fg" alt=""></div>
+      <div class="ph-empty">Koppel Immich voor foto's</div>
+      <div class="ph-info">
+        <div class="ph-clock"><div id="saver-clock" class="time"></div><div id="saver-date" class="date"></div></div>
+        <div id="saver-meta" class="ph-meta"></div>
+        <div id="saver-cap" class="ph-cap"></div>
+      </div>
+    </div>
     <div class="night-clock"><div id="saver-time" class="time"></div><div id="saver-next"></div></div>
   </div>
   <div id="voice" class="voice" data-action="voice-close" hidden></div>

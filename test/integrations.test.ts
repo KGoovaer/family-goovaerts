@@ -145,3 +145,41 @@ test("on this day asks Immich for a plain date (v3 rejects a timestamp)", async 
     server.close();
   }
 });
+
+test("with an album, on this day and random photos come only from that album", async () => {
+  const bodies: Record<string, any[]> = {};
+  const server = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => {
+      const path = new URL(req.url!, "http://x").pathname;
+      (bodies[path] ??= []).push(raw ? JSON.parse(raw) : null);
+      res.setHeader("Content-Type", "application/json");
+      if (path === "/api/search/metadata") {
+        const page = JSON.parse(raw).page;
+        const items =
+          page === 1
+            ? [{ id: "a1", localDateTime: "2022-12-02T10:00:00.000Z" }, { id: "a2", localDateTime: "2023-05-01T10:00:00.000Z" }]
+            : [{ id: "a3", localDateTime: "2025-12-02T08:00:00.000Z" }, { id: "a4", localDateTime: "2026-12-02T08:00:00.000Z" }];
+        return res.end(JSON.stringify({ assets: { items, nextPage: page === 1 ? "2" : null } }));
+      }
+      if (path === "/api/search/random") return res.end(JSON.stringify([{ id: "a2", localDateTime: "2023-05-01T10:00:00.000Z" }]));
+      res.statusCode = 404;
+      res.end("{}");
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, r));
+  try {
+    const im = new Immich(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, "key", "album-1");
+    assert.deepEqual(await im.onThisDay("2026-12-02"), [
+      { id: "a3", date: "2025-12-02", yearsAgo: 1 },
+      { id: "a1", date: "2022-12-02", yearsAgo: 4 },
+    ]);
+    assert.deepEqual(await im.random(5), [{ id: "a2", date: "2023-05-01", yearsAgo: null }]);
+    assert.equal(bodies["/api/memories"], undefined);
+    assert.deepEqual(bodies["/api/search/metadata"]![0].albumIds, ["album-1"]);
+    assert.deepEqual(bodies["/api/search/random"]![0].albumIds, ["album-1"]);
+  } finally {
+    server.close();
+  }
+});

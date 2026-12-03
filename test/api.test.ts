@@ -54,6 +54,23 @@ test("admin needs the parent PIN or the agent token", async () => {
   assert.match((await call("GET", "/api/board")).body.brief.text, /zwemles/);
 });
 
+test("notes: a saved drawing can be changed and then counts as the newest", async () => {
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+  const a = (await call("POST", "/api/notes", { kind: "drawing", image: png, color: "#ffd6e0", author: "Kind 1" })).body;
+  await new Promise((r) => setTimeout(r, 5));
+  const b = (await call("POST", "/api/notes", { text: "Melk op!" })).body;
+  assert.equal((await call("GET", "/api/board")).body.notes[0].id, b.id);
+
+  const edited = await call("PUT", `/api/notes/${a.id}`, { kind: "drawing", image: "data:image/png;base64,iVBORw0KGgoAAAA=", color: "#ffd6e0", author: "Kind 1", text: "met hartjes" });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.body.id, a.id);
+  assert.equal(edited.body.text, "met hartjes");
+  assert.equal((await call("GET", "/api/board")).body.notes[0].id, a.id, "the edited note is hung up again, on top");
+
+  assert.equal((await call("PUT", `/api/notes/${a.id}`, { kind: "drawing", image: "data:image/svg+xml;base64,AAAA" })).status, 400);
+  assert.equal((await call("PUT", "/api/notes/99999", { text: "weg" })).status, 404);
+});
+
 test("notes: text and PNG drawings only", async () => {
   assert.equal((await call("POST", "/api/notes", { text: "Melk op!" })).status, 201);
   assert.equal((await call("POST", "/api/notes", { kind: "drawing", image: "data:image/svg+xml;base64,AAAA" })).status, 400);

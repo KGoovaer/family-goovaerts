@@ -10,7 +10,7 @@ built from scratch on the food-planner stack.
   shared chores ("wie helpt?"), reward shop with parent approval
 - **Eten**: tonight's meal on the board; the Eten screen controls [food-planner](https://github.com/KGoovaer/food-planner): plan the week (search + kid-friendly/quick/veggie/HelloFresh filters), shopping list (tick, add, send to Bring!/AH), cook mode, import a recipe link (HelloFresh, Dagelijkse Kost, …)
 - **Weather** (Home Assistant or Open-Meteo) and **bin pickups** (Recycle!)
-- **Notes**: finger-drawn or typed sticky notes; **timers** with a full-screen alarm
+- **Notes**: finger-drawn (big sheet, undo, saved drawings can be opened and drawn on again) or typed sticky notes; **timers** with a full-screen alarm
 - **Huis**: Home Assistant lights/scenes/covers
 - **Kaart**: the house as a magical parchment map ("De Sluipwegwijzer", traced from the building plans): candles per light (tap to toggle), TVs, footprints where motion/occupancy sensors fire, open doors/windows, room temperature, who's home (`person.*`). The HET HUIS door opens it. Parents can drag icons to where the devices really stand (✎ kaart schikken, PIN; drag outside the house = automatic again). Deep link: `/?view=map`
 - **Photos**: Immich "on this day" polaroid on the board

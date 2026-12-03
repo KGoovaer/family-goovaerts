@@ -328,12 +328,19 @@ export class Store {
   // --- notes ---
 
   notes(): Note[] {
-    return this.db.prepare("SELECT * FROM notes ORDER BY id DESC LIMIT 30").all() as Note[];
+    // Newest first; changing a note hangs it up again, so it counts as new.
+    return this.db.prepare("SELECT * FROM notes ORDER BY at DESC, id DESC LIMIT 30").all() as Note[];
   }
 
   addNote(n: { kind: "text" | "drawing"; text: string; image: string | null; color: string; author: string }): Note {
     const r = this.db.prepare("INSERT INTO notes (kind, text, image, color, author, at) VALUES (?, ?, ?, ?, ?, ?)").run(n.kind, n.text, n.image, n.color, n.author, now());
     return this.db.prepare("SELECT * FROM notes WHERE id = ?").get(Number(r.lastInsertRowid)) as Note;
+  }
+
+  /** Rewrites a note in place (the wall's "edit this drawing"); null when it doesn't exist (any more). */
+  updateNote(id: number, n: { kind: "text" | "drawing"; text: string; image: string | null; color: string; author: string }): Note | null {
+    const r = this.db.prepare("UPDATE notes SET kind = ?, text = ?, image = ?, color = ?, author = ?, at = ? WHERE id = ?").run(n.kind, n.text, n.image, n.color, n.author, now(), id);
+    return r.changes ? (this.db.prepare("SELECT * FROM notes WHERE id = ?").get(id) as Note) : null;
   }
 
   removeNote(id: number): void {

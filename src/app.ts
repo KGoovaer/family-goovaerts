@@ -106,7 +106,7 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
         voice: { listen: Boolean(integ.hermes && integ.stt), serverVoice: Boolean(integ.tts) },
         weather: integ.ha ? "home-assistant" : integ.weather.lat ? "open-meteo" : "none",
       },
-      calendars: integ.calendar?.calendars.map((c) => ({ label: c.label, color: c.color })) ?? [],
+      calendars: integ.calendar?.calendars.map((c) => ({ label: c.label, color: c.color, ...(c.emoji ? { emoji: c.emoji } : {}) })) ?? [],
       pinIsDefault: parentPin() === "0000",
     });
   });

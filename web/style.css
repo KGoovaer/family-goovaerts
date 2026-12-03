@@ -104,6 +104,7 @@ h2 { margin: 0 0 8px; font-size: 14px; letter-spacing: 0.24em; text-transform: u
 .ev.past { opacity: 0.45; }
 .face { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 600; color: #fff;
   background: var(--c, #999); box-shadow: 0 0 0 2px #f3e2b0, 0 0 0 3px #b8912a; }
+.face.em { font-size: 1.45em; line-height: 1; font-weight: 400; }
 .more-line { padding: 6px 18px; font-style: italic; color: var(--muted); font-size: 15px; }
 .dinner { display: grid; grid-template-columns: 34px auto 1fr; gap: 12px; align-items: center; border-top: 1px solid var(--line); padding-top: 9px; margin-top: 6px; text-align: left; width: 100%; }
 .dinner svg { width: 34px; height: 34px; fill: none; stroke: var(--gold-ink); stroke-width: 2.4; stroke-linecap: round; }

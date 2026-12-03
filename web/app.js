@@ -121,6 +121,15 @@ function renderBrief() {
 // ---------- agenda ----------
 
 const initial = (s) => esc(String(s ?? "?").trim().charAt(0).toUpperCase() || "?");
+
+/** A person's face in the agenda: their emoji (explicit on the calendar, else the family member with that name), else the
+ *  initial. Emoji matter because two people can share one: Jutta and Jenno are both a J. */
+function face(label, color) {
+  const key = String(label ?? "").trim().toLowerCase();
+  const emoji = state.status?.calendars?.find((c) => c.label.toLowerCase() === key)?.emoji
+    ?? state.board?.people?.find((p) => p.name.trim().toLowerCase() === key)?.emoji;
+  return `<span class="face ${emoji ? "em" : ""}" style="--c:${esc(color)}">${emoji ? esc(emoji) : initial(label)}</span>`;
+}
 const TODAY_ROWS = 4;
 
 function renderAgenda() {
@@ -164,7 +173,7 @@ function renderAgenda() {
 
 function eventHtml(e, next, past = false) {
   return `<div class="ev ${next ? "next" : ""} ${past ? "past" : ""}"><div class="t">${e.allDay ? "hele dag" : esc(timeOf(e.start))}</div>
-    <span class="face" style="--c:${esc(e.color)}">${initial(e.calendar)}</span>
+    ${face(e.calendar, e.color)}
     <div class="n">${next ? `<span class="next">VOLGENDE</span>` : ""}${esc(e.title)}${!next && e.location ? `<small>${esc(e.location)}</small>` : ""}</div></div>`;
 }
 
@@ -462,7 +471,7 @@ function calAddForm() {
   return `<form class="form cal-add" id="cal-add" onsubmit="return false">
     <label class="wide">Wat?<input name="title" placeholder="bv. Zwemles" autocomplete="off"></label>
     ${cals.length ? `<div class="wide who"><span>Voor wie?</span><div class="who-list">${cals.map((c, i) => `<label class="who-chip"><input type="radio" name="calendar" value="${esc(c.label)}" ${i === 0 ? "checked" : ""}>
-      <span style="--c:${esc(c.color)}"><span class="face" style="--c:${esc(c.color)}">${initial(c.label)}</span>${esc(c.label)}</span></label>`).join("")}</div></div>` : ""}
+      <span style="--c:${esc(c.color)}">${face(c.label, c.color)}${esc(c.label)}</span></label>`).join("")}</div></div>` : ""}
     <label>Datum<input name="date" type="date" value="${esc(a.date)}"></label>
     <label>Uur (leeg = hele dag)<input name="time" type="time" value="${esc(a.time ?? "")}"></label>
     <label>Hoe lang?<select name="durationMin">${durs.map(([v, t]) => `<option value="${v}" ${v === 60 ? "selected" : ""}>${t}</option>`).join("")}</select></label>
@@ -542,13 +551,13 @@ function calDay(events) {
   const pct = (m) => ((m - first * 60) / span) * 100;
   const hours = Array.from({ length: last - first }, (_, i) => `<div class="hr" style="top:${pct((first + i) * 60)}%"><span>${pad(first + i)}:00</span></div>`).join("");
   const blocks = timed.map(({ e, s, end, col, cols: n }) => `<div data-action="noop" class="blk ${isPast(e) ? "past" : ""} ${end - s < 50 ? "short" : ""}" style="--c:${esc(e.color)};top:${pct(s)}%;height:${pct(end) - pct(s)}%;left:${(col / n) * 100}%;width:${100 / n}%">
-      <span class="face" style="--c:${esc(e.color)}">${initial(e.calendar)}</span>
+      ${face(e.calendar, e.color)}
       <div class="bt"><b>${esc(timeOf(e.start))} – ${esc(timeOf(e.end))}</b> ${esc(e.title)}${e.location ? `<small>${esc(e.location)}</small>` : ""}</div></div>`).join("");
   const nowM = new Date().getHours() * 60 + new Date().getMinutes();
   const now = date === localDate() && nowM >= first * 60 && nowM <= last * 60 ? `<div class="now" style="top:${pct(nowM)}%"></div>` : "";
   const meal = mealOn(date);
   const strip = [
-    ...allDay.map((e) => `<span class="ad" style="--c:${esc(e.color)}"><span class="face" style="--c:${esc(e.color)}">${initial(e.calendar)}</span>${esc(e.title)}</span>`),
+    ...allDay.map((e) => `<span class="ad" style="--c:${esc(e.color)}">${face(e.calendar, e.color)}${esc(e.title)}</span>`),
     meal ? `<span class="ad meal">🍽️ ${esc(meal.title)}</span>` : "",
   ].filter(Boolean).join("");
   return `<div class="cal-day">

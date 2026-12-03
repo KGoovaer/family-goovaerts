@@ -418,6 +418,15 @@ h2 { margin: 0 0 8px; font-size: 14px; letter-spacing: 0.24em; text-transform: u
 .mm-key i { font-size: 11px; color: var(--ink-soft); }
 .mm-key svg { width: 24px; height: 24px; flex: none; }
 .mm-key svg.mm-keyfoot { width: 12px; fill: var(--ink); }
+.mm-link { margin-top: 8px; align-self: flex-start; font-family: inherit; font-size: 14px; font-style: italic; color: var(--ink-soft); background: transparent; border: 0; padding: 6px 0; text-decoration: underline dotted; }
+.mm-edit-hint { font-size: 15px; line-height: 1.4; }
+.mm.editing .mm-plan { touch-action: none; }
+.mm-drag { cursor: grab; }
+.mm-drag-box { fill: rgba(255, 236, 190, 0.35); stroke: var(--ink); stroke-width: 0.03; stroke-dasharray: 0.08 0.06; }
+.mm-drag.placed .mm-drag-box { stroke-dasharray: none; }
+.mm-drag.dragging { opacity: 0.85; }
+.mm-drag.dragging .mm-drag-box { stroke: #9b3412; stroke-width: 0.06; }
+.mm-pin { --ink: #4a2c17; max-width: 420px; margin: 40px auto; padding: 24px; background: #ecd6a8; border-radius: 18px; color: var(--ink); display: flex; flex-direction: column; gap: 12px; }
 .mm-close { margin-top: auto; font-family: inherit; font-size: 17px; font-style: italic; color: var(--ink); background: transparent; border: 2px solid var(--ink); border-radius: 26px; padding: 12px; }
 .mm-page { display: flex; flex-direction: column; align-items: center; }
 .mm-page h3 { margin: 0 0 4px; }
@@ -453,7 +462,7 @@ h2 { margin: 0 0 8px; font-size: 14px; letter-spacing: 0.24em; text-transform: u
 .mm-dev.gone { opacity: 0.3; pointer-events: none; }
 .mm-step { fill: var(--ink); opacity: 0; animation: mm-step 4.2s linear infinite; }
 .fresh .mm-ink > * { stroke-dasharray: 1; stroke-dashoffset: 1; animation: mm-draw 1.8s ease-out forwards; }
-.fresh .mm-room, .fresh .mm-page h3, .fresh .mm-side > *:not(.mm-cartouche) { animation: mm-appear 1.4s ease-out 0.9s both; }
+.fresh .mm-room, .fresh .mm-devs, .fresh .mm-page h3, .fresh .mm-side > *:not(.mm-cartouche) { animation: mm-appear 1.4s ease-out 0.9s both; }
 .mm-else { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; border-bottom: 1px dashed var(--ink-soft); font-size: 15px; }
 .mm-else-name { font-style: italic; font-weight: 700; }
 .mm-else em { color: #9b3412; font-size: 12px; }

@@ -376,6 +376,7 @@ function close() {
   $("#overlay").hidden = true;
   $("#sheet-body").innerHTML = "";
   $(".sheet").classList.remove("map-sheet");
+  mapEdit = false;
   document.querySelectorAll(".dock button").forEach((b) => b.classList.toggle("active", b.dataset.action === "home"));
 }
 
@@ -493,19 +494,61 @@ function viewHouse(el) {
 let mapData = null;
 let mapFresh = false;
 let mapTimer = null;
+let mapEdit = false; // parent is dragging icons to where the devices really are
+let mapDrag = null;
+const mapPinning = () => mapEdit && !state.pin;
 async function pollMap() {
   clearTimeout(mapTimer);
   if (state.view !== "map") return;
   mapData = await get("/api/map").catch((e) => ({ data: null, error: e.message }));
-  if (state.view === "map") renderView();
+  if (state.view === "map" && !mapDrag && !mapPinning()) renderView();
   mapTimer = setTimeout(pollMap, 4000);
 }
 
 function viewMap(el) {
+  if (mapPinning()) return pinPad(el);
   if (!mapData) { el.innerHTML = `<div class="mm"><div class="mm-empty">De kaart tekent zich…</div></div>`; return; }
-  el.innerHTML = mapHtml(mapData, { fresh: mapFresh });
+  el.innerHTML = mapHtml(mapData, { fresh: mapFresh, edit: mapEdit });
   mapFresh = false;
 }
+
+/** Edit mode: drag an icon within its floor; drop saves its centre (metres), drop outside the house → automatic again. */
+function svgPoint(svg, e) {
+  const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+  return [p.x, p.y];
+}
+document.addEventListener("pointerdown", (e) => {
+  const g = e.target.closest?.(".mm.editing .mm-drag");
+  if (!g) return;
+  e.preventDefault();
+  const svg = g.ownerSVGElement;
+  mapDrag = { g, svg, start: svgPoint(svg, e), d: [0, 0] };
+  g.classList.add("dragging");
+  g.setPointerCapture(e.pointerId);
+});
+document.addEventListener("pointermove", (e) => {
+  if (!mapDrag) return;
+  const [x, y] = svgPoint(mapDrag.svg, e);
+  mapDrag.d = [x - mapDrag.start[0], y - mapDrag.start[1]];
+  mapDrag.g.setAttribute("transform", `translate(${mapDrag.d[0]} ${mapDrag.d[1]})`);
+});
+const endDrag = (cancel) => async () => {
+  if (!mapDrag) return;
+  const { g, d } = mapDrag;
+  mapDrag = null;
+  const moved = Math.hypot(d[0], d[1]) > 0.1;
+  if (cancel || !moved) { g.removeAttribute("transform"); g.classList.remove("dragging"); return; }
+  const x = Number(g.dataset.cx) + d[0], y = Number(g.dataset.cy) + d[1];
+  const inside = x >= 0 && x <= 8 && y >= 0 && y <= 12;
+  await safe(async () => {
+    const r = await api("PUT", "/api/map/spots", { id: g.dataset.id, x: inside ? x : null, y: inside ? y : null }, true);
+    mapData = { ...mapData, spots: r.spots };
+    if (!inside) toast("Terug automatisch geplaatst");
+  });
+  if (state.view === "map") renderView();
+};
+document.addEventListener("pointerup", endDrag(false));
+document.addEventListener("pointercancel", endDrag(true));
 
 function viewPhotos(el) {
   const photos = [...state.memory, ...state.random];
@@ -581,8 +624,10 @@ async function viewAdmin(el) {
 }
 
 function pinPad(el, entered = "") {
-  el.innerHTML = `<p class="empty" style="text-align:center">Ouder-PIN</p><div class="pin-dots">${"●".repeat(entered.length) || "&nbsp;"}</div>
+  const pad = `<p class="empty" style="text-align:center">Ouder-PIN</p><div class="pin-dots">${"●".repeat(entered.length) || "&nbsp;"}</div>
     <div class="pinpad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, "⌫", 0, "OK"].map((k) => `<button data-action="pin" data-k="${k}" data-v="${entered}">${k}</button>`).join("")}</div>`;
+  // The map sheet has no header, so it gets its own way back.
+  el.innerHTML = state.view === "map" ? `<div class="mm-pin">${pad}<button class="mm-close" data-action="map-edit-done">Terug naar de kaart</button></div>` : pad;
 }
 
 async function adminTable(table) {
@@ -1148,6 +1193,8 @@ const ACTIONS = {
     houseData = await get("/api/home");
     renderView();
   },
+  "map-edit": () => { mapEdit = true; renderView(true); },
+  "map-edit-done": () => { mapEdit = false; renderView(true); },
   async "map-toggle"(b) {
     b.classList.toggle("on");
     await api("POST", "/api/map/toggle", { id: b.dataset.id });

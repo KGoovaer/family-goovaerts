@@ -450,7 +450,22 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
   };
   r.on("GET", "/api/map", async (_req, res) => {
     const ha = integ.ha;
-    send(res, 200, await upstream("map", 3_000, ha && (() => ha.map(store.members())), demoHouse));
+    send(res, 200, { ...(await upstream("map", 3_000, ha && (() => ha.map(store.members())), demoHouse)), spots: store.mapSpots() });
+  });
+
+  // Parent drags a device to where it really is. x/y in metres on the 8 × 12 plan; null → automatic again.
+  r.on("PUT", "/api/map/spots", async (req, res) => {
+    requireParent(req);
+    const body = await readJson(req);
+    const entity = str(body.id, 100);
+    if (!/^[a-z_]+\.[a-z0-9_]+$/.test(entity)) throw new HttpError(400, "bad entity id");
+    const coord = (v: unknown, max: number) => {
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0 || n > max) throw new HttpError(400, "spot outside the plan");
+      return Math.round(n * 100) / 100;
+    };
+    store.setMapSpot(entity, body.x == null ? null : [coord(body.x, 8), coord(body.y, 12)]);
+    send(res, 200, { ok: true, spots: store.mapSpots() });
   });
 
   r.on("POST", "/api/map/toggle", async (req, res) => {

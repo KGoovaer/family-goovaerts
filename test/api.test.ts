@@ -121,3 +121,15 @@ test("map toggles demo lights, rejects anything not on it", async () => {
   assert.equal(after.on, !before.on);
   assert.equal((await call("POST", "/api/map/toggle", { id: "switch.boiler" })).status, 400);
 });
+
+test("parent places a device on the map; dropping it outside makes it automatic again", async () => {
+  const pin = { authorization: "Bearer agent-secret" }; // earlier tests trip the PIN rate limit
+  const spot = { id: "light.living_staanlamp", x: 6.2, y: 7.15 };
+  assert.ok([401, 429].includes((await call("PUT", "/api/map/spots", spot)).status));
+  assert.equal((await call("PUT", "/api/map/spots", { ...spot, x: 9 }, pin)).status, 400);
+  assert.equal((await call("PUT", "/api/map/spots", { ...spot, id: "../etc" }, pin)).status, 400);
+  assert.equal((await call("PUT", "/api/map/spots", spot, pin)).status, 200);
+  assert.deepEqual((await call("GET", "/api/map")).body.spots, { "light.living_staanlamp": [6.2, 7.15] });
+  assert.equal((await call("PUT", "/api/map/spots", { id: spot.id, x: null, y: null }, pin)).status, 200);
+  assert.deepEqual((await call("GET", "/api/map")).body.spots, {});
+});

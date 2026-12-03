@@ -889,9 +889,9 @@ function renderFood() {
   el.innerHTML = foodTabs() + hfStrip() + `<div class="food-week">${Array.from({ length: 7 }, (_, i) => {
     const date = addDays(food.week, i);
     const list = entries.filter((e) => e.date === date);
-    return `<div class="fd ${date === today ? "today" : ""} ${date < today ? "past" : ""}">
+    return `<div class="fd ${date === today ? "today" : ""} ${date < today ? "past" : ""}" data-date="${date}">
       <div class="day-head ${date === today ? "today" : ""}">${esc(dayName(date, { weekday: "short", day: "numeric" }))}</div>
-      ${list.map((e) => `<div class="fd-meal">
+      ${list.map((e) => `<div class="fd-meal" data-entry="${e.id}" data-date="${date}">
           <button class="fd-main" ${e.recipe ? `data-action="food-recipe" data-id="${e.recipe.id}" data-servings="${e.servings}"` : "disabled"}>
             ${e.recipe?.image ? `<img src="${esc(foodImg(e.recipe.image))}" alt="" loading="lazy">` : `<div class="ph">${e.recipe ? "🍽️" : "📝"}</div>`}
             <span>${esc(e.recipe?.title ?? e.note)}</span>${e.recipe?.totalMinutes ? `<small>⏱ ${e.recipe.totalMinutes} min · ${e.servings} p.</small>` : ""}</button>
@@ -966,6 +966,51 @@ function renderShop(el) {
     ${s.extras.some((e) => e.checked) ? `<p><button class="chip" data-action="shop-clear">🧹 Afgevinkte extra's wissen</button></p>` : ""}
   </div>`;
 }
+
+/** Weekmenu: drag a meal onto another day; it keeps its recipe, note and servings. A tap still opens the recipe. */
+let mealDrag = null;
+let mealDropAt = 0;
+// The click that ends a drag must not open the recipe.
+document.addEventListener("click", (e) => { if (Date.now() - mealDropAt < 400) { e.stopPropagation(); e.preventDefault(); } }, { capture: true });
+document.addEventListener("pointerdown", (e) => {
+  const card = e.target.closest?.(".fd-meal");
+  if (!card || e.target.closest(".fd-tools")) return;
+  mealDrag = { card, id: e.pointerId, x: e.clientX, y: e.clientY, on: false, over: null };
+});
+document.addEventListener("pointermove", (e) => {
+  const d = mealDrag;
+  if (!d || e.pointerId !== d.id) return;
+  const dx = e.clientX - d.x, dy = e.clientY - d.y;
+  if (!d.on) {
+    if (Math.hypot(dx, dy) < 12) return;
+    d.on = true;
+    d.card.setPointerCapture(e.pointerId);
+    d.card.classList.add("dragging");
+  }
+  d.card.style.transform = `translate(${dx}px, ${dy}px)`;
+  const col = document.elementsFromPoint(e.clientX, e.clientY).filter((n) => !d.card.contains(n)).map((n) => n.closest(".fd")).find(Boolean) ?? null;
+  if (col !== d.over) { d.over?.classList.remove("drop"); d.over = col; col?.classList.add("drop"); }
+});
+const endMealDrag = (cancel) => async (e) => {
+  const d = mealDrag;
+  if (!d || e.pointerId !== d.id) return;
+  mealDrag = null;
+  if (!d.on) return;
+  d.over?.classList.remove("drop");
+  d.card.classList.remove("dragging");
+  d.card.style.transform = "";
+  mealDropAt = Date.now();
+  const to = d.over?.dataset.date;
+  if (cancel || !to || to === d.card.dataset.date) return;
+  d.over.insertBefore(d.card, d.over.querySelector(".fd-add"));
+  await safe(async () => {
+    await foodWrite("PUT", `/api/food/plan/${d.card.dataset.entry}`, { date: to });
+    toast(`Verplaatst naar ${dayName(to, { weekday: "long" })}`);
+  });
+  loadFood();
+};
+document.addEventListener("pointerup", endMealDrag(false));
+document.addEventListener("pointercancel", endMealDrag(true));
 
 async function foodWrite(method, path, body) {
   await api(method, path, body);

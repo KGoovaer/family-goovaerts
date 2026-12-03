@@ -61,6 +61,19 @@ test("buildMap: lights, TVs, motion, open doors, temperature per room; door rela
   assert.ok(!toggleable(map).has("light.garagedeur_relay"));
 });
 
+test("light groups stay off the map; an off LG TV (unavailable) shows as a tappable TV", () => {
+  const map = buildMap([
+    st("light.living_room_lights", "on", { friendly_name: "Lights", is_hue_group: true }),
+    st("light.alles", "on", { entity_id: ["light.spot"] }),
+    st("light.spot", "on", { friendly_name: "Spot" }),
+    st("media_player.living_room_lg_webos_tv_49nano866na", "unavailable", { friendly_name: "Living Room LG webOS TV 49NANO866NA" }),
+    st("media_player.sonos", "unavailable", { friendly_name: "Sonos" }),
+  ], [{ id: "living_room", name: "Living Room", entities: ["light.living_room_lights", "light.alles", "light.spot", "media_player.living_room_lg_webos_tv_49nano866na", "media_player.sonos"] }], new Map());
+  const living = map.rooms.find((r) => r.id === "woonkamer")!;
+  assert.deepEqual(living.lights.map((l) => l.id), ["light.spot"]);
+  assert.deepEqual(living.media.map((m) => [m.tv, m.on, m.unavailable]), [[true, false, false], [false, false, true]]);
+});
+
 test("demo map has every room and something to show", () => {
   const map = demoMap();
   assert.equal(map.rooms.length, ROOMS.length);
@@ -72,11 +85,16 @@ test("HA map: one states + one template call; only map entities toggle, media pl
   const ha = new HomeAssistant("http://ha", "t", undefined, "slaapkamer_a=kamer1");
   const calls: string[] = [];
   const orig = globalThis.fetch;
+  const bodies: string[] = [];
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     const u = String(url);
     calls.push(`${init?.method ?? "GET"} ${u}`);
-    if (u.endsWith("/api/states")) return Response.json([st("light.a", "off", {}), st("media_player.tv", "off", { device_class: "tv" }), st("switch.boiler", "on", {})]);
-    if (u.endsWith("/api/template")) return Response.json([{ id: "slaapkamer_a", name: "Slaapkamer A", entities: ["light.a", "media_player.tv", "switch.boiler"] }]);
+    if (u.includes("/light/")) bodies.push(String(init?.body));
+    if (u.endsWith("/api/states")) return Response.json([st("light.a", "on", {}), st("light.b", "off", {}), st("media_player.tv", "unavailable", { friendly_name: "LG webOS TV 49NANO866NA" }), st("switch.boiler", "on", {}), st("light.c", "on", {})]);
+    if (u.endsWith("/api/template")) return Response.json([
+      { id: "slaapkamer_a", name: "Slaapkamer A", entities: ["light.a", "light.b", "media_player.tv", "switch.boiler"] },
+      { id: "living_room", name: "Living", entities: ["light.c"] },
+    ]);
     return Response.json([]);
   }) as typeof fetch;
   try {
@@ -84,7 +102,11 @@ test("HA map: one states + one template call; only map entities toggle, media pl
     assert.equal(map.rooms.find((r) => r.id === "kamer1")!.label, "Slaapkamer A");
     await ha.toggleOnMap("media_player.tv");
     await assert.rejects(ha.toggleOnMap("switch.boiler"), /not on the map/);
-    assert.deepEqual(calls.slice(2), ["POST http://ha/api/services/media_player/toggle"]);
+    assert.deepEqual(calls.slice(2), ["POST http://ha/api/services/media_player/turn_on"]);
+    calls.length = 0;
+    await ha.allLightsOff();
+    assert.deepEqual(calls.slice(2), ["POST http://ha/api/services/light/turn_off"]);
+    assert.deepEqual(JSON.parse(bodies[0]), { entity_id: ["light.c"] }, "main floor only: upstairs light.a stays on");
   } finally {
     globalThis.fetch = orig;
   }

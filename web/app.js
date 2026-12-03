@@ -1195,6 +1195,12 @@ const ACTIONS = {
   },
   "map-edit": () => { mapEdit = true; renderView(true); },
   "map-edit-done": () => { mapEdit = false; renderView(true); },
+  async "map-lights-off"(b) {
+    b.disabled = true;
+    await api("POST", "/api/map/lights-off");
+    toast("🕯️ Kaarsen beneden uit");
+    await pollMap();
+  },
   async "map-toggle"(b) {
     b.classList.toggle("on");
     await api("POST", "/api/map/toggle", { id: b.dataset.id });

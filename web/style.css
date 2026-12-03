@@ -253,6 +253,17 @@ button.day-head { text-align: left; width: 100%; }
 .month .me b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--gold-ink); margin-right: 4px; }
 .month .more { font-size: 12px; color: var(--muted); font-style: italic; }
 
+.cal-add { align-content: start; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.cal-add .wide { grid-column: 1 / -1; }
+.cal-add input[name=title] { font-size: 22px; }
+.cal-add .who > span { display: block; font-size: 13px; font-weight: 600; color: var(--muted); }
+.who-list { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.who-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.who-chip > span { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; padding: 6px 18px 6px 6px; border-radius: 999px; background: #efe2c3; border: 2px solid var(--line); min-height: 48px; }
+.who-chip input:checked + span { background: color-mix(in srgb, var(--c) 25%, white); border-color: var(--c); box-shadow: 0 0 0 2px var(--c); }
+.cal-add .actions { align-items: center; }
+.cal-day .lane { cursor: pointer; }
+
 .cal-day { display: flex; flex-direction: column; gap: 8px; }
 .cal-day .allday { display: flex; flex-wrap: wrap; gap: 8px; }
 .cal-day .ad { display: flex; align-items: center; gap: 8px; font-size: 17px; background: color-mix(in srgb, var(--c, var(--gold)) 18%, var(--card)); border-radius: 999px; padding: 4px 14px 4px 4px; box-shadow: 0 0 0 1px var(--line); }

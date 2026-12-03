@@ -362,7 +362,7 @@ function open(view, arg = null) {
   state.viewArg = arg;
   $("#overlay").hidden = false;
   $("#sheet-body").dataset.static = "";
-  if (view === "week") { cal.anchor = localDate(); cal.mode = arg?.mode ?? "week"; }
+  if (view === "week") { cal.anchor = localDate(); cal.mode = arg?.mode ?? "week"; cal.adding = null; }
   $(".sheet").classList.toggle("map-sheet", view === "map");
   mapFresh = view === "map";
   document.querySelectorAll(".dock button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
@@ -385,14 +385,15 @@ function close() {
 function renderView(first = false) {
   const v = VIEWS[state.view];
   if (!v) return;
-  if (!first && ["notes", "admin", "timers", "ask", "food"].includes(state.view) && $("#sheet-body").dataset.static) return;
+  if (!first && ["notes", "admin", "timers", "ask", "food", "week"].includes(state.view) && $("#sheet-body").dataset.static) return;
   $("#sheet-title").textContent = v.title;
   v.render($("#sheet-body"));
 }
 
 // ---------- agenda overlay: dag / week / maand ----------
 
-const cal = { mode: "week", anchor: null, data: {} };
+const cal = { mode: "week", anchor: null, data: {}, adding: null };
+const REPEAT_OPTS = [["none", "Niet"], ["daily", "Elke dag"], ["weekdays", "Elke weekdag"], ["weekly", "Elke week"], ["biweekly", "Om de twee weken"], ["monthly", "Elke maand"], ["yearly", "Elk jaar"]];
 const CAL_STALE = 5 * 60_000;
 const diffDays = (a, b) => Math.round((Date.parse(b + "T12:00:00") - Date.parse(a + "T12:00:00")) / 86400000);
 const monthStart = (date) => date.slice(0, 8) + "01";
@@ -433,19 +434,42 @@ function calTitle() {
 
 function viewWeek(el) {
   cal.anchor ??= localDate();
+  // While adding, polls must not wipe the form (or the PIN pad).
+  el.dataset.static = cal.adding ? "1" : "";
+  if (cal.adding && !state.pin) return pinPad(el);
   const { res, loading } = calEvents();
   const events = res?.data ?? [];
   const { from, days } = calRange();
   const today = localDate();
   const onToday = today >= from && today < addDays(from, days);
   const modes = [["day", "Dag"], ["week", "Week"], ["month", "Maand"]];
-  const body = cal.mode === "day" ? calDay(events) : cal.mode === "week" ? calWeek(events) : calMonth(events);
+  const body = cal.adding ? calAddForm() : cal.mode === "day" ? calDay(events) : cal.mode === "week" ? calWeek(events) : calMonth(events);
   el.innerHTML = `<div class="cal">
     <div class="food-bar cal-bar"><div class="tabs">${modes.map(([m, l]) => `<button class="chip ${cal.mode === m ? "on" : ""}" data-action="cal-mode" data-mode="${m}">${l}</button>`).join("")}</div>
       <div class="food-nav"><button class="chip" data-action="cal-step" data-d="-1">◀</button><b class="cal-title">${esc(calTitle())}</b><button class="chip" data-action="cal-step" data-d="1">▶</button></div>
       <span class="cal-status">${loading ? `<em class="dots">laden</em>` : res?.error ? "⚠️ Agenda niet bereikbaar" : res?.demo ? `<span class="demo-tag">demo</span>` : ""}
-        <button class="chip" data-action="cal-today" ${onToday ? "disabled" : ""}>Vandaag</button></span></div>
+        <button class="chip" data-action="cal-today" ${onToday ? "disabled" : ""}>Vandaag</button>
+        <button class="chip primary" data-action="cal-add">＋ Afspraak</button></span></div>
     ${body}</div>`;
+}
+
+/** New event, assigned to a person by picking their calendar. Parent PIN, like the admin form. */
+function calAddForm() {
+  const a = cal.adding;
+  const cals = state.status?.calendars ?? [];
+  const on = state.status?.integrations?.calendar;
+  const durs = [[30, "½ uur"], [60, "1 uur"], [90, "1½ uur"], [120, "2 uur"], [180, "3 uur"], [240, "4 uur"]];
+  return `<form class="form cal-add" id="cal-add" onsubmit="return false">
+    <label class="wide">Wat?<input name="title" placeholder="bv. Zwemles" autocomplete="off"></label>
+    ${cals.length ? `<div class="wide who"><span>Voor wie?</span><div class="who-list">${cals.map((c, i) => `<label class="who-chip"><input type="radio" name="calendar" value="${esc(c.label)}" ${i === 0 ? "checked" : ""}>
+      <span style="--c:${esc(c.color)}"><span class="face" style="--c:${esc(c.color)}">${initial(c.label)}</span>${esc(c.label)}</span></label>`).join("")}</div></div>` : ""}
+    <label>Datum<input name="date" type="date" value="${esc(a.date)}"></label>
+    <label>Uur (leeg = hele dag)<input name="time" type="time" value="${esc(a.time ?? "")}"></label>
+    <label>Hoe lang?<select name="durationMin">${durs.map(([v, t]) => `<option value="${v}" ${v === 60 ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+    <label>Herhalen<select name="repeat">${REPEAT_OPTS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label>
+    <div class="actions"><button type="button" class="btn" data-action="cal-add-cancel">Annuleren</button>
+      <button type="button" class="btn primary" data-action="cal-add-save" ${on ? "" : "disabled"}>📅 Toevoegen</button>
+      ${on ? "" : `<span class="empty">Google Agenda is niet gekoppeld.</span>`}</div></form>`;
 }
 
 const mealOn = (date) => (state.meals?.data?.meals ?? []).find((m) => m.date === date);
@@ -517,7 +541,7 @@ function calDay(events) {
   const span = (last - first) * 60;
   const pct = (m) => ((m - first * 60) / span) * 100;
   const hours = Array.from({ length: last - first }, (_, i) => `<div class="hr" style="top:${pct((first + i) * 60)}%"><span>${pad(first + i)}:00</span></div>`).join("");
-  const blocks = timed.map(({ e, s, end, col, cols: n }) => `<div class="blk ${isPast(e) ? "past" : ""} ${end - s < 50 ? "short" : ""}" style="--c:${esc(e.color)};top:${pct(s)}%;height:${pct(end) - pct(s)}%;left:${(col / n) * 100}%;width:${100 / n}%">
+  const blocks = timed.map(({ e, s, end, col, cols: n }) => `<div data-action="noop" class="blk ${isPast(e) ? "past" : ""} ${end - s < 50 ? "short" : ""}" style="--c:${esc(e.color)};top:${pct(s)}%;height:${pct(end) - pct(s)}%;left:${(col / n) * 100}%;width:${100 / n}%">
       <span class="face" style="--c:${esc(e.color)}">${initial(e.calendar)}</span>
       <div class="bt"><b>${esc(timeOf(e.start))} – ${esc(timeOf(e.end))}</b> ${esc(e.title)}${e.location ? `<small>${esc(e.location)}</small>` : ""}</div></div>`).join("");
   const nowM = new Date().getHours() * 60 + new Date().getMinutes();
@@ -529,7 +553,7 @@ function calDay(events) {
   ].filter(Boolean).join("");
   return `<div class="cal-day">
     ${strip ? `<div class="allday">${strip}</div>` : ""}
-    <div class="hours">${hours}<div class="lane">${blocks}${now}</div>${timed.length || allDay.length ? "" : `<div class="empty nothing">Niets gepland.</div>`}</div></div>`;
+    <div class="hours">${hours}<div class="lane" data-action="cal-slot" data-first="${first}" data-last="${last}">${blocks}${now}</div>${timed.length || allDay.length ? "" : `<div class="empty nothing">Niets gepland.</div>`}</div></div>`;
 }
 
 const NOTE_COLORS = ["#fff4a8", "#ffd6e0", "#d4f1d4", "#d6e9ff", "#ffe2c4"];
@@ -809,7 +833,7 @@ async function adminSettings() {
     <div class="actions"><button type="button" class="btn primary" data-action="save-pin">PIN wijzigen</button></div></form>
   <form class="form" id="event-form"><label>Nieuwe afspraak<input name="title" placeholder="Wat?"></label><label>Datum<input name="date" type="date" value="${localDate()}"></label>
     <label>Uur (leeg = hele dag)<input name="time" type="time"></label>
-    <label>Herhalen<select name="repeat">${[["none", "Niet"], ["daily", "Elke dag"], ["weekdays", "Elke weekdag"], ["weekly", "Elke week"], ["biweekly", "Om de twee weken"], ["monthly", "Elke maand"], ["yearly", "Elk jaar"]].map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label>
+    <label>Herhalen<select name="repeat">${REPEAT_OPTS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label>
     <label>Herhalen tot (leeg = altijd)<input name="until" type="date"></label>
     ${s?.calendars?.length > 1 ? `<label>Voor wie?<select name="calendar">${s.calendars.map((c) => `<option value="${esc(c.label)}">${esc(c.label)}</option>`).join("")}</select></label>` : ""}
     <div class="actions"><button type="button" class="btn primary" data-action="add-event" ${s?.integrations.calendar ? "" : "disabled"}>📅 Toevoegen</button></div></form>
@@ -1413,6 +1437,35 @@ const ACTIONS = {
     const d = Number(b.dataset.d);
     cal.anchor = cal.mode === "day" ? addDays(cal.anchor, d) : cal.mode === "week" ? addDays(cal.anchor, 7 * d) : addMonths(cal.anchor, d);
     renderView();
+  },
+  "cal-add": () => {
+    const { from, days } = calRange();
+    const today = localDate();
+    const date = cal.mode === "day" ? cal.anchor : today >= from && today < addDays(from, days) ? today : from;
+    cal.adding = { date, time: "" };
+    renderView(true);
+    $("#cal-add [name=title]")?.focus();
+  },
+  "cal-slot": (b, e) => {
+    const r = b.getBoundingClientRect();
+    const first = Number(b.dataset.first), last = Number(b.dataset.last);
+    const m = Math.min(Math.floor((first * 60 + ((e.clientY - r.top) / r.height) * (last - first) * 60) / 30) * 30, 23 * 60 + 30);
+    cal.adding = { date: cal.anchor, time: `${pad(Math.floor(m / 60))}:${pad(m % 60)}` };
+    renderView(true);
+    $("#cal-add [name=title]")?.focus();
+  },
+  "cal-add-cancel": () => { cal.adding = null; renderView(true); },
+  async "cal-add-save"() {
+    const f = Object.fromEntries(new FormData($("#cal-add")));
+    if (!String(f.title).trim()) return toast("Wat is de afspraak? ✏️");
+    await api("POST", "/api/calendar/events", f, true);
+    toast(`Afspraak toegevoegd${f.calendar ? ` voor ${f.calendar}` : ""} 📅`);
+    cal.adding = null;
+    cal.anchor = f.date;
+    cal.data = {};
+    renderView(true);
+    state.calendar = await get("/api/calendar?days=14");
+    renderAgenda();
   },
   "cal-today": () => { cal.anchor = localDate(); renderView(); },
   "cal-day": (b) => { cal.mode = "day"; cal.anchor = b.dataset.date; renderView(); },

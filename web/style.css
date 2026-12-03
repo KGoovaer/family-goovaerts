@@ -553,3 +553,6 @@ button.day-head { text-align: left; width: 100%; }
 .note small { display: block; font-size: 11px; color: var(--muted); margin-top: 4px; }
 .mm-close + .mm-close { margin-top: 8px; }
 .mm-close:disabled { opacity: 0.4; }
+.fd-meal { touch-action: none; }
+.fd-meal.dragging { position: relative; z-index: 10; opacity: 0.85; filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.25)); }
+.fd.drop { outline: 3px dashed var(--accent); }

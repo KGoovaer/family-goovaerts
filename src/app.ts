@@ -15,7 +15,7 @@ import { TtlCache } from "./cache.ts";
 import { isDate, today, TZ } from "./dates.ts";
 import { GoogleCalendar, demoEvents, recurrenceRule, type Repeat } from "./integrations/google-calendar.ts";
 import { HomeAssistant, demoDevices } from "./integrations/home-assistant.ts";
-import { demoMap, toggleable } from "./integrations/house-map.ts";
+import { demoMap, mainFloorLights, toggleable } from "./integrations/house-map.ts";
 import { Immich, isAssetId } from "./integrations/immich.ts";
 import { FoodPlanner, demoMeals, pickRecipes } from "./integrations/food-planner.ts";
 import { Recycle, demoPickups } from "./integrations/recycle.ts";
@@ -477,6 +477,17 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
     } else {
       if (!toggleable(demoMap()).has(entity)) throw new HttpError(400, "entity not on the map");
       if (!demoFlipped.delete(entity)) demoFlipped.add(entity);
+    }
+    send(res, 200, { ok: true });
+  });
+
+  r.on("POST", "/api/map/lights-off", async (_req, res) => {
+    if (integ.ha) {
+      await integ.ha.allLightsOff().catch((e) => { throw new HttpError(502, (e as Error).message); });
+      cache.clear("map");
+      cache.clear("home");
+    } else {
+      for (const l of mainFloorLights(demoHouse())) if (l.on) { if (!demoFlipped.delete(l.id)) demoFlipped.add(l.id); }
     }
     send(res, 200, { ok: true });
   });

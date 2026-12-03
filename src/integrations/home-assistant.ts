@@ -3,7 +3,7 @@
 // covers shown as buttons on the "Huis" screen, optionally with a label: "light.keuken=Keuken,scene.film=Filmavond".
 // HA_MAP_AREAS: area → room overrides for the "Kaart" house map (see house-map.ts).
 
-import { AREAS_TEMPLATE, buildMap, parseAreaMap, toggleable, type HaArea, type MapData } from "./house-map.ts";
+import { AREAS_TEMPLATE, buildMap, mainFloorLights, parseAreaMap, toggleable, type HaArea, type MapData } from "./house-map.ts";
 
 export type HaState = { entity_id: string; state: string; attributes: Record<string, any> };
 export type Device = { id: string; name: string; domain: string; state: string; on: boolean };
@@ -33,6 +33,7 @@ export class HomeAssistant {
   private token: string;
   private allowed = new Set<string>();
   private onMap = new Set<string>();
+  private lastMap: MapData | null = null;
   private areaMap: Map<string, string>;
   constructor(base: string, token: string, entities: string | undefined, areaMap?: string) {
     this.base = base;
@@ -108,14 +109,27 @@ export class HomeAssistant {
     ]);
     const map = buildMap(states, Array.isArray(areas) ? areas : [], this.areaMap, members);
     this.onMap = toggleable(map);
+    this.lastMap = map;
     return map;
   }
 
-  /** Lights and media players shown on the map; media players toggle on/off (not play/pause). */
+  /** Lights and media players shown on the map. Media players get an explicit turn_on/turn_off (not play/pause):
+   *  HA's toggle does nothing on a TV that is off and "unavailable", turn_on fires its wake-on-LAN automation. */
   async toggleOnMap(id: string): Promise<void> {
     const domain = id.split(".")[0];
     if (!this.onMap.has(id) || !["light", "media_player"].includes(domain)) throw new Error("entity not on the map");
-    await this.api(`/api/services/${domain}/toggle`, { method: "POST", body: JSON.stringify({ entity_id: id }) });
+    let service = "toggle";
+    if (domain === "media_player") {
+      const on = this.lastMap && [...this.lastMap.rooms, ...this.lastMap.elsewhere].flatMap((r) => r.media).find((m) => m.id === id)?.on;
+      service = on ? "turn_off" : "turn_on";
+    }
+    await this.api(`/api/services/${domain}/${service}`, { method: "POST", body: JSON.stringify({ entity_id: id }) });
+  }
+
+  /** "Kaarsen beneden uit": every main-floor light on the map off in one call (never door relays, they're not on it). */
+  async allLightsOff(): Promise<void> {
+    const ids = mainFloorLights(await this.map()).filter((l) => l.on).map((l) => l.id);
+    if (ids.length) await this.api("/api/services/light/turn_off", { method: "POST", body: JSON.stringify({ entity_id: ids }) });
   }
 }
 

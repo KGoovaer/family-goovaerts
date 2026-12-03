@@ -122,6 +122,17 @@ test("map toggles demo lights, rejects anything not on it", async () => {
   assert.equal((await call("POST", "/api/map/toggle", { id: "switch.boiler" })).status, 400);
 });
 
+test("lights out on the demo map: main floor only, upstairs and outside untouched", async () => {
+  const lit = async (floor: string) => (await call("GET", "/api/map")).body.data.rooms.filter((r: any) => r.floor === floor).flatMap((r: any) => r.lights).filter((l: any) => l.on).length;
+  const outside = async () => (await call("GET", "/api/map")).body.data.elsewhere.flatMap((r: any) => r.lights).filter((l: any) => l.on).length;
+  const [up, out] = [await lit("verdieping"), await outside()];
+  assert.ok((await lit("gelijkvloers")) > 0 && up > 0 && out > 0);
+  assert.equal((await call("POST", "/api/map/lights-off")).status, 200);
+  assert.equal(await lit("gelijkvloers"), 0);
+  assert.equal(await lit("verdieping"), up);
+  assert.equal(await outside(), out);
+});
+
 test("parent places a device on the map; dropping it outside makes it automatic again", async () => {
   const pin = { authorization: "Bearer agent-secret" }; // earlier tests trip the PIN rate limit
   const spot = { id: "light.living_staanlamp", x: 6.2, y: 7.15 };

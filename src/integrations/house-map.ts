@@ -81,10 +81,13 @@ export function isAccess(s: HaState): boolean {
   return ["garage", "gate", "door", "garage_door"].includes(s.attributes.device_class) || /poort|gate|deur|door/i.test(`${s.entity_id} ${s.attributes.friendly_name ?? ""}`);
 }
 
+/** Light groups (HA groups, Hue rooms) would duplicate their members as one "all lights" candle. */
+export const isGroup = (s: HaState) => Array.isArray(s.attributes.entity_id) || s.attributes.is_hue_group === true;
+
 const OFF_MEDIA = ["off", "standby", "unavailable", "unknown"];
 const MOTION = ["motion", "occupancy", "presence"];
 const OPENING = ["door", "window", "garage_door", "opening"];
-const isTv = (s: HaState) => s.attributes.device_class === "tv" || /\btv\b|televis|bravia|chromecast|apple tv|shield|android tv|google tv/i.test(`${s.entity_id.replace(/_/g, " ")} ${s.attributes.friendly_name ?? ""}`);
+const isTv = (s: HaState) => s.attributes.device_class === "tv" || /\btv\b|televis|bravia|chromecast|apple tv|shield|android tv|google tv|webos|\blg\b|oled/i.test(`${s.entity_id.replace(/_/g, " ")} ${s.attributes.friendly_name ?? ""}`);
 
 function shortName(s: HaState, area: string): string {
   const full = String(s.attributes.friendly_name ?? s.entity_id.split(".")[1].replace(/_/g, " "));
@@ -100,12 +103,14 @@ function roomFrom(id: string, label: string, floor: Floor, entities: string[], b
     if (!s || s.attributes.hidden) continue;
     const domain = eid.split(".")[0];
     const dc = s.attributes.device_class;
-    if (domain === "light" && !isAccess(s)) {
+    if (domain === "light" && !isAccess(s) && !isGroup(s)) {
       room.lights.push({ id: eid, name: shortName(s, label), on: s.state === "on", unavailable: s.state === "unavailable" });
     } else if (domain === "media_player") {
+      const tv = isTv(s);
       room.media.push({
-        id: eid, name: shortName(s, label), on: !OFF_MEDIA.includes(s.state), tv: isTv(s),
-        title: s.state === "playing" ? (s.attributes.media_title ?? s.attributes.app_name ?? null) : null, unavailable: s.state === "unavailable",
+        id: eid, name: shortName(s, label), on: !OFF_MEDIA.includes(s.state), tv,
+        // A TV that is off often drops off the network (LG webOS → "unavailable"); show it as off, wake-on-LAN turns it on.
+        title: s.state === "playing" ? (s.attributes.media_title ?? s.attributes.app_name ?? null) : null, unavailable: s.state === "unavailable" && !tv,
       });
     } else if (domain === "binary_sensor" && MOTION.includes(dc)) {
       room.motion ||= s.state === "on";
@@ -163,6 +168,9 @@ export function toggleable(map: MapData): Set<string> {
   return new Set([...map.rooms, ...map.elsewhere].flatMap((r) => [...r.lights, ...r.media].map((d) => d.id)));
 }
 
+/** Lights on the main floor (gelijkvloers) for "kaarsen uit": upstairs (sleeping kids), kelder and outside stay as they are. */
+export const mainFloorLights = (map: MapData) => map.rooms.filter((r) => r.floor === "gelijkvloers").flatMap((r) => r.lights);
+
 const st = (entity_id: string, state: string, attributes: Record<string, any> = {}): HaState => ({ entity_id, state, attributes });
 
 /** Demo house: runs the real mapping on fake HA data. */
@@ -174,6 +182,7 @@ export function demoMap(members: Member[] = [], at = Date.now()): MapData {
     st("light.eettafel", "on", { friendly_name: "Eettafel" }),
     st("light.living_staanlamp", "on", { friendly_name: "Staanlamp" }),
     st("light.living_plafond", "off", { friendly_name: "Plafond" }),
+    st("light.living_alles", "on", { friendly_name: "Living lights", entity_id: ["light.living_staanlamp", "light.living_plafond"] }),
     st("media_player.tv_living", "playing", { friendly_name: "TV", device_class: "tv", media_title: "Bluey" }),
     st("sensor.living_temp", "21.4", { device_class: "temperature" }),
     st("binary_sensor.living_motion", walk === 0 ? "on" : "off", { device_class: "motion" }),
@@ -197,7 +206,7 @@ export function demoMap(members: Member[] = [], at = Date.now()): MapData {
   const areas: HaArea[] = [
     { id: "keuken", name: "Keuken", entities: ["light.keuken_spots", "light.keuken_eiland", "binary_sensor.keuken_motion"] },
     { id: "eetplaats", name: "Eetplaats", entities: ["light.eettafel"] },
-    { id: "living_room", name: "Living", entities: ["light.living_staanlamp", "light.living_plafond", "media_player.tv_living", "sensor.living_temp", "binary_sensor.living_motion", "binary_sensor.terrasdeur"] },
+    { id: "living_room", name: "Living", entities: ["light.living_staanlamp", "light.living_plafond", "light.living_alles", "media_player.tv_living", "sensor.living_temp", "binary_sensor.living_motion", "binary_sensor.terrasdeur"] },
     { id: "studio", name: "Studio", entities: ["light.studio"] },
     { id: "hal", name: "Hal", entities: ["light.hal"] },
     { id: "kamer_1", name: "Slaapkamer 1", entities: ["light.kamer1"] },

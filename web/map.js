@@ -203,6 +203,7 @@ export function mapHtml(res, { fresh = false, edit = false } = {}) {
       <div class="mm-key"><svg viewBox="0 0 20 20" class="mm-dev mm-media on"><use href="#mm-tv"/></svg> tv aan</div>
       <div class="mm-key"><svg viewBox="0 0 10 20" class="mm-keyfoot"><use href="#mm-foot"/></svg> beweging</div>
       <button class="mm-link" data-action="map-edit">✎ kaart schikken</button>
+      <button class="mm-close" data-action="map-lights-off" ${lit(byFloor("gelijkvloers")) ? "" : "disabled"}>Kaarsen beneden uit</button>
       <button class="mm-close" data-action="open" data-view="house">Lichten &amp; scènes</button>
       <button class="mm-close" data-action="close">Kaart opvouwen</button>`;
   return `${DEFS}<div class="mm ${fresh ? "fresh" : ""} ${edit ? "editing" : ""}">

@@ -2,13 +2,14 @@
 // with the service account's e-mail ("Make changes to events" to allow adding from the wall / Hermes).
 //
 // GOOGLE_SERVICE_ACCOUNT_JSON  the key file contents, or a path to it
-// GOOGLE_CALENDARS             "calendarId|Label|#color;calendarId2|Label2|#color2"  (first one receives new events)
+// GOOGLE_CALENDARS             "calendarId|Label|#color|emoji;calendarId2|Label2|#color2"  (first one receives new events;
+//                              the emoji is optional: the wall shows it instead of the initial, so two names starting with a J stay apart)
 
 import { createSign } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { addDays, TZ } from "../dates.ts";
 
-export type CalendarDef = { id: string; label: string; color: string };
+export type CalendarDef = { id: string; label: string; color: string; emoji?: string };
 export type CalEvent = {
   id: string; calendar: string; title: string; color: string;
   start: string; end: string; allDay: boolean; location: string; recurring: boolean;
@@ -69,9 +70,11 @@ export function parseCalendars(v: string | undefined): CalendarDef[] {
     .map((s) => s.trim())
     .filter(Boolean)
     .map((s) => {
-      const [raw, label, color] = s.split("|").map((x) => x.trim());
+      const [raw, label, color, emoji] = s.split("|").map((x) => x.trim());
       const id = calendarId(raw);
-      return { id, label: label || id.split("@")[0], color: /^#[0-9a-f]{6}$/i.test(color ?? "") ? color : "#4f8a8b" };
+      const def: CalendarDef = { id, label: label || id.split("@")[0], color: /^#[0-9a-f]{6}$/i.test(color ?? "") ? color : "#4f8a8b" };
+      if (emoji && emoji.length <= 16 && /\p{Extended_Pictographic}/u.test(emoji)) def.emoji = emoji;
+      return def;
     });
 }
 

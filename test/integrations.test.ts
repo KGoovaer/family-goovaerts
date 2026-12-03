@@ -16,6 +16,14 @@ test("calendar config: id|label|color; separated by ;", () => {
   ]);
 });
 
+test("calendar config: optional emoji (4th field) tells two people with the same initial apart", () => {
+  assert.deepEqual(parseCalendars("a@gmail.com|Jutta|#e0822c|🦊;b@gmail.com|Jenno|#3a9d6a|🐢;c@gmail.com|Papa|#3d6fb6|x"), [
+    { id: "a@gmail.com", label: "Jutta", color: "#e0822c", emoji: "🦊" },
+    { id: "b@gmail.com", label: "Jenno", color: "#3a9d6a", emoji: "🐢" },
+    { id: "c@gmail.com", label: "Papa", color: "#3d6fb6" }, // not an emoji → ignored
+  ]);
+});
+
 test("google events map timed and all-day", () => {
   const cal = { id: "x", label: "Gezin", color: "#123456" };
   assert.equal(toEvent({ id: "1", start: { date: "2026-12-01" }, end: { date: "2026-12-02" } }, cal).allDay, true);

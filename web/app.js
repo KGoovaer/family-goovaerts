@@ -344,7 +344,7 @@ function renderAll() {
 // ---------- overlays ----------
 
 const VIEWS = {
-  week: { title: "Deze week", render: viewWeek },
+  week: { title: "Agenda", render: viewWeek },
   notes: { title: "Notities", render: viewNotes },
   timers: { title: "Timers", render: viewTimers },
   house: { title: "Huis", render: viewHouse },
@@ -362,6 +362,7 @@ function open(view, arg = null) {
   state.viewArg = arg;
   $("#overlay").hidden = false;
   $("#sheet-body").dataset.static = "";
+  if (view === "week") { cal.anchor = localDate(); cal.mode = arg?.mode ?? "week"; }
   $(".sheet").classList.toggle("map-sheet", view === "map");
   mapFresh = view === "map";
   document.querySelectorAll(".dock button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
@@ -389,18 +390,146 @@ function renderView(first = false) {
   v.render($("#sheet-body"));
 }
 
+// ---------- agenda overlay: dag / week / maand ----------
+
+const cal = { mode: "week", anchor: null, data: {} };
+const CAL_STALE = 5 * 60_000;
+const diffDays = (a, b) => Math.round((Date.parse(b + "T12:00:00") - Date.parse(a + "T12:00:00")) / 86400000);
+const monthStart = (date) => date.slice(0, 8) + "01";
+const addMonths = (date, n) => { const d = new Date(monthStart(date) + "T12:00:00"); d.setMonth(d.getMonth() + n); return localDate(d); };
+
+/** Visible dates for the current mode; months are whole Monday-based weeks (≤ 42 days, the API max). */
+function calRange() {
+  const a = cal.anchor;
+  if (cal.mode === "day") return { from: a, days: 1 };
+  if (cal.mode === "week") return { from: mondayOf(a), days: 7 };
+  const from = mondayOf(monthStart(a));
+  const last = addDays(addMonths(a, 1), -1);
+  return { from, days: Math.ceil((diffDays(from, last) + 1) / 7) * 7 };
+}
+
+/** Events for the visible range: cached per range, refetched in the background when stale. */
+function calEvents() {
+  const { from, days } = calRange();
+  const key = `${from}:${days}`;
+  const hit = cal.data[key];
+  if (!hit || (Date.now() - hit.at > CAL_STALE && !hit.loading)) {
+    cal.data[key] = { ...hit, at: hit?.at ?? 0, loading: true };
+    get(`/api/calendar?from=${from}&days=${days}`)
+      .then((res) => { cal.data[key] = { at: Date.now(), res }; })
+      .catch((e) => { cal.data[key] = { at: Date.now(), res: { data: null, error: e.message } }; })
+      .finally(() => { if (state.view === "week") renderView(); });
+  }
+  return { res: hit?.res, loading: !hit?.res };
+}
+
+function calTitle() {
+  const { from, days } = calRange();
+  if (cal.mode === "day") return dayName(cal.anchor);
+  if (cal.mode === "month") return new Date(cal.anchor + "T12:00:00").toLocaleDateString(LOCALE, { month: "long", year: "numeric" });
+  const short = { day: "numeric", month: "short" };
+  return `${dayName(from, short)} – ${dayName(addDays(from, days - 1), short)}`;
+}
+
 function viewWeek(el) {
-  const events = state.calendar?.data ?? [];
-  const meals = state.meals?.data?.meals ?? [];
+  cal.anchor ??= localDate();
+  const { res, loading } = calEvents();
+  const events = res?.data ?? [];
+  const { from, days } = calRange();
   const today = localDate();
-  el.innerHTML = `<div class="week">${Array.from({ length: 7 }, (_, i) => {
-    const date = addDays(today, i);
+  const onToday = today >= from && today < addDays(from, days);
+  const modes = [["day", "Dag"], ["week", "Week"], ["month", "Maand"]];
+  const body = cal.mode === "day" ? calDay(events) : cal.mode === "week" ? calWeek(events) : calMonth(events);
+  el.innerHTML = `<div class="cal">
+    <div class="food-bar cal-bar"><div class="tabs">${modes.map(([m, l]) => `<button class="chip ${cal.mode === m ? "on" : ""}" data-action="cal-mode" data-mode="${m}">${l}</button>`).join("")}</div>
+      <div class="food-nav"><button class="chip" data-action="cal-step" data-d="-1">◀</button><b class="cal-title">${esc(calTitle())}</b><button class="chip" data-action="cal-step" data-d="1">▶</button></div>
+      <span class="cal-status">${loading ? `<em class="dots">laden</em>` : res?.error ? "⚠️ Agenda niet bereikbaar" : res?.demo ? `<span class="demo-tag">demo</span>` : ""}
+        <button class="chip" data-action="cal-today" ${onToday ? "disabled" : ""}>Vandaag</button></span></div>
+    ${body}</div>`;
+}
+
+const mealOn = (date) => (state.meals?.data?.meals ?? []).find((m) => m.date === date);
+const isPast = (e) => (e.allDay ? addDays(e.end, -1) < localDate() : Date.parse(e.end) < Date.now());
+
+function calWeek(events) {
+  const { from } = calRange();
+  const today = localDate();
+  return `<div class="week">${Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(from, i);
     const evs = events.filter((e) => eventDays(e).includes(date));
-    const meal = meals.find((m) => m.date === date);
-    return `<div class="wd ${i === 0 ? "today" : ""}"><div class="day-head ${i === 0 ? "today" : ""}">${esc(dayName(date, { weekday: "short", day: "numeric" }))}</div>
-      ${evs.map((e) => eventHtml(e, false, !e.allDay && Date.parse(e.end) < Date.now())).join("") || `<div class="empty">—</div>`}
+    const meal = mealOn(date);
+    const t = date === today;
+    return `<div class="wd ${t ? "today" : ""} ${date < today ? "gone" : ""}"><button class="day-head ${t ? "today" : ""}" data-action="cal-day" data-date="${date}">${esc(dayName(date, { weekday: "short", day: "numeric" }))}</button>
+      ${evs.map((e) => eventHtml(e, false, isPast(e))).join("") || `<div class="empty">—</div>`}
       ${meal ? `<div class="meal">🍽️ ${esc(meal.title)}</div>` : ""}</div>`;
   }).join("")}</div>`;
+}
+
+function calMonth(events) {
+  const { from, days } = calRange();
+  const today = localDate();
+  const month = cal.anchor.slice(0, 7);
+  const rows = days / 7;
+  const max = rows > 5 ? 3 : 4;
+  const heads = Array.from({ length: 7 }, (_, i) => `<div class="mh">${esc(dayName(addDays(from, i), { weekday: "short" }))}</div>`).join("");
+  const cells = Array.from({ length: days }, (_, i) => {
+    const date = addDays(from, i);
+    const evs = events.filter((e) => eventDays(e).includes(date));
+    const shown = evs.length > max ? max - 1 : max;
+    return `<button class="md ${date.slice(0, 7) !== month ? "out" : ""} ${date === today ? "today" : ""} ${date < today ? "gone" : ""}" data-action="cal-day" data-date="${date}">
+      <span class="num">${Number(date.slice(8))}</span>
+      ${evs.slice(0, shown).map((e) => `<span class="me ${e.allDay ? "all" : ""}" style="--c:${esc(e.color)}">${e.allDay ? "" : `<b>${esc(timeOf(e.start))}</b>`}${esc(e.title)}</span>`).join("")}
+      ${evs.length > shown ? `<span class="more">+${evs.length - shown} meer</span>` : ""}</button>`;
+  }).join("");
+  return `<div class="month" style="--rows:${rows}">${heads}${cells}</div>`;
+}
+
+/** Day view: all-day strip, then an hour grid with timed events side by side when they overlap. */
+function calDay(events) {
+  const date = cal.anchor;
+  const evs = events.filter((e) => eventDays(e).includes(date));
+  const allDay = evs.filter((e) => e.allDay);
+  const mins = (iso) => {
+    const d = new Date(iso);
+    const day = localDate(d);
+    return day < date ? 0 : day > date ? 1440 : d.getHours() * 60 + d.getMinutes();
+  };
+  const timed = evs.filter((e) => !e.allDay).map((e) => {
+    const s = mins(e.start);
+    return { e, s, end: Math.max(mins(e.end), s + 30) };
+  }).sort((a, b) => a.s - b.s || b.end - a.end);
+
+  // Overlap layout: greedy columns within each cluster of overlapping events.
+  let cluster = [], cols = [], clusterEnd = -1;
+  const flush = () => { cluster.forEach((x) => (x.cols = cols.length)); cluster = []; cols = []; };
+  for (const x of timed) {
+    if (x.s >= clusterEnd) flush();
+    let c = cols.findIndex((end) => end <= x.s);
+    if (c < 0) { c = cols.length; cols.push(x.end); } else cols[c] = x.end;
+    x.col = c;
+    cluster.push(x);
+    clusterEnd = Math.max(clusterEnd, x.end);
+  }
+  flush();
+
+  const first = Math.min(7, ...timed.map((x) => Math.floor(x.s / 60)));
+  const last = Math.max(22, ...timed.map((x) => Math.ceil(x.end / 60)));
+  const span = (last - first) * 60;
+  const pct = (m) => ((m - first * 60) / span) * 100;
+  const hours = Array.from({ length: last - first }, (_, i) => `<div class="hr" style="top:${pct((first + i) * 60)}%"><span>${pad(first + i)}:00</span></div>`).join("");
+  const blocks = timed.map(({ e, s, end, col, cols: n }) => `<div class="blk ${isPast(e) ? "past" : ""} ${end - s < 50 ? "short" : ""}" style="--c:${esc(e.color)};top:${pct(s)}%;height:${pct(end) - pct(s)}%;left:${(col / n) * 100}%;width:${100 / n}%">
+      <span class="face" style="--c:${esc(e.color)}">${initial(e.calendar)}</span>
+      <div class="bt"><b>${esc(timeOf(e.start))} – ${esc(timeOf(e.end))}</b> ${esc(e.title)}${e.location ? `<small>${esc(e.location)}</small>` : ""}</div></div>`).join("");
+  const nowM = new Date().getHours() * 60 + new Date().getMinutes();
+  const now = date === localDate() && nowM >= first * 60 && nowM <= last * 60 ? `<div class="now" style="top:${pct(nowM)}%"></div>` : "";
+  const meal = mealOn(date);
+  const strip = [
+    ...allDay.map((e) => `<span class="ad" style="--c:${esc(e.color)}"><span class="face" style="--c:${esc(e.color)}">${initial(e.calendar)}</span>${esc(e.title)}</span>`),
+    meal ? `<span class="ad meal">🍽️ ${esc(meal.title)}</span>` : "",
+  ].filter(Boolean).join("");
+  return `<div class="cal-day">
+    ${strip ? `<div class="allday">${strip}</div>` : ""}
+    <div class="hours">${hours}<div class="lane">${blocks}${now}</div>${timed.length || allDay.length ? "" : `<div class="empty nothing">Niets gepland.</div>`}</div></div>`;
 }
 
 const NOTE_COLORS = ["#fff4a8", "#ffd6e0", "#d4f1d4", "#d6e9ff", "#ffe2c4"];
@@ -1148,7 +1277,7 @@ const ACTIONS = {
   "voice-close": () => { voiceQuiet(); voiceShow("", "", "idle"); },
   home: close,
   close,
-  open: (b) => open(b.dataset.view, b.dataset.member ? { member: Number(b.dataset.member) } : null),
+  open: (b) => open(b.dataset.view, b.dataset.member ? { member: Number(b.dataset.member) } : b.dataset.mode ? { mode: b.dataset.mode } : null),
   person: (b) => open("person", Number(b.dataset.id)),
   async chore(b, e) {
     const done = b.dataset.done === "1";
@@ -1276,8 +1405,17 @@ const ACTIONS = {
     await api("POST", "/api/calendar/events", f, true);
     toast("Afspraak toegevoegd 📅");
     state.calendar = await get("/api/calendar?days=14");
+    cal.data = {};
     renderAgenda();
   },
+  "cal-mode": (b) => { cal.mode = b.dataset.mode; renderView(); },
+  "cal-step": (b) => {
+    const d = Number(b.dataset.d);
+    cal.anchor = cal.mode === "day" ? addDays(cal.anchor, d) : cal.mode === "week" ? addDays(cal.anchor, 7 * d) : addMonths(cal.anchor, d);
+    renderView();
+  },
+  "cal-today": () => { cal.anchor = localDate(); renderView(); },
+  "cal-day": (b) => { cal.mode = "day"; cal.anchor = b.dataset.date; renderView(); },
   reload: () => location.reload(),
 };
 

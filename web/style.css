@@ -227,6 +227,54 @@ h2 { margin: 0 0 8px; font-size: 14px; letter-spacing: 0.24em; text-transform: u
 /* items in overlays (person) */
 .person .items .item { min-height: 46px; font-size: 17px; }
 /* week */
+/* agenda: dag / week / maand */
+.cal { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.cal > :last-child { flex: 1; min-height: 0; }
+.cal-bar { margin-bottom: 10px; }
+.cal-bar .chip { min-width: 64px; min-height: 44px; font-size: 16px; }
+.cal-bar .chip:disabled { opacity: 0.4; }
+.cal-title { min-width: 260px; text-align: center; }
+.cal-title::first-letter { text-transform: uppercase; }
+.cal-status { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
+.label em ~ .label-link { margin-left: 0; }
+.week .wd.gone, .month .md.gone:not(.today) { opacity: 0.6; }
+button.day-head { text-align: left; width: 100%; }
+
+.month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: auto repeat(var(--rows), minmax(0, 1fr)); gap: 6px; }
+.month .mh { font-size: 13px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold-ink); font-weight: 600; text-align: center; }
+.month .md { display: flex; flex-direction: column; gap: 2px; align-items: stretch; text-align: left; min-height: 0; overflow: hidden;
+  background: var(--card); border-radius: 6px; box-shadow: 0 0 0 1px var(--line), var(--shadow-sm); padding: 4px 6px; }
+.month .md.out { background: transparent; box-shadow: 0 0 0 1px var(--line); opacity: 0.5; }
+.month .md.today { box-shadow: 0 0 0 2px var(--accent), var(--shadow-sm); }
+.month .num { font-size: 15px; font-weight: 600; color: var(--gold-ink); }
+.month .today .num { color: #fff; background: var(--accent); border-radius: 999px; align-self: flex-start; padding: 0 7px; }
+.month .me { font-size: 13px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 3px solid var(--c); padding-left: 4px; }
+.month .me.all { background: color-mix(in srgb, var(--c) 22%, transparent); border-radius: 3px; }
+.month .me b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--gold-ink); margin-right: 4px; }
+.month .more { font-size: 12px; color: var(--muted); font-style: italic; }
+
+.cal-day { display: flex; flex-direction: column; gap: 8px; }
+.cal-day .allday { display: flex; flex-wrap: wrap; gap: 8px; }
+.cal-day .ad { display: flex; align-items: center; gap: 8px; font-size: 17px; background: color-mix(in srgb, var(--c, var(--gold)) 18%, var(--card)); border-radius: 999px; padding: 4px 14px 4px 4px; box-shadow: 0 0 0 1px var(--line); }
+.cal-day .ad.meal { padding-left: 14px; font-style: italic; color: var(--muted); }
+.cal-day .ad .face { width: 26px; height: 26px; font-size: 12px; }
+.cal-day .hours { position: relative; flex: 1; min-height: 0; background: var(--card); border-radius: 6px; box-shadow: 0 0 0 1px var(--line), var(--shadow-sm); margin-bottom: 2px; }
+.cal-day .hr { position: absolute; left: 0; right: 0; border-top: 1px solid var(--card-2); }
+.cal-day .hr span { position: absolute; left: 10px; top: 1px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cal-day .lane { position: absolute; top: 0; bottom: 0; left: 64px; right: 10px; }
+.cal-day .blk { position: absolute; box-sizing: border-box; display: flex; gap: 8px; align-items: flex-start; overflow: hidden; padding: 4px 8px; border: 2px solid var(--bg);
+  background: color-mix(in srgb, var(--c) 22%, var(--card)); border-left: 5px solid var(--c); border-radius: 6px; }
+.cal-day .blk.past { opacity: 0.5; }
+.cal-day .blk.short { align-items: center; padding-top: 0; padding-bottom: 0; }
+.cal-day .blk .face { flex: none; width: 24px; height: 24px; font-size: 11px; }
+.cal-day .bt { font-size: 16px; line-height: 1.2; min-width: 0; }
+.cal-day .blk.short .bt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-day .bt b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--gold-ink); font-size: 14px; }
+.cal-day .bt small { display: block; color: var(--muted); font-size: 13px; }
+.cal-day .now { position: absolute; left: -6px; right: 0; border-top: 2px solid var(--accent); z-index: 2; }
+.cal-day .now::before { content: ""; position: absolute; left: -5px; top: -6px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+.cal-day .nothing { position: absolute; inset: 0; display: grid; place-items: center; font-size: 20px; }
+
 .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; height: 100%; }
 .week .wd { position: relative; background: var(--card); border-radius: 6px; box-shadow: 0 0 0 1px var(--line), var(--shadow-sm); padding: 8px 8px; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 6px; }
 .week .wd.today { box-shadow: 0 0 0 2px var(--accent), var(--shadow-sm); }

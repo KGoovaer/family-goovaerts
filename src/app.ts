@@ -16,6 +16,7 @@ import { isDate, today, TZ } from "./dates.ts";
 import { GoogleCalendar, demoEvents, recurrenceRule, type Repeat } from "./integrations/google-calendar.ts";
 import { HomeAssistant, demoDevices } from "./integrations/home-assistant.ts";
 import { demoMap, mainFloorLights, toggleable } from "./integrations/house-map.ts";
+import { demoMusic, musicService } from "./integrations/music.ts";
 import { Immich, isAssetId } from "./integrations/immich.ts";
 import { FoodPlanner, demoMeals, pickRecipes } from "./integrations/food-planner.ts";
 import { Recycle, demoPickups } from "./integrations/recycle.ts";
@@ -446,6 +447,34 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
     } else if (demoHome.has(entity)) {
       const d = demoHome.get(entity)!;
       if (d.domain !== "scene") d.on = !d.on;
+    }
+    send(res, 200, { ok: true });
+  });
+
+  // --- wall: Muziek (Sonos favourites via HA) ---
+
+  const demoSpeakers = demoMusic();
+  r.on("GET", "/api/music", async (_req, res) => {
+    const ha = integ.ha;
+    send(res, 200, await upstream("music", 3_000, ha && (() => ha.music()), () => demoSpeakers));
+  });
+
+  r.on("POST", "/api/music", async (req, res) => {
+    const body = await readJson(req);
+    const id = str(body.id, 100), action = str(body.action, 20);
+    if (integ.ha) {
+      await integ.ha.musicControl(id, action, body.value).catch((e) => { throw new HttpError(400, (e as Error).message); });
+      cache.clear("music");
+    } else {
+      const sp = demoSpeakers.find((s) => s.id === id);
+      if (!sp) throw new HttpError(400, "speaker not on the music screen");
+      let call;
+      try { call = musicService(sp, action, body.value); } catch (e) { throw new HttpError(400, (e as Error).message); }
+      if (call.service === "media_play" || call.service === "select_source") sp.playing = true;
+      if (call.service === "media_pause") sp.playing = false;
+      if (call.service === "select_source") sp.source = sp.title = String(call.data.source);
+      if (call.service === "volume_set") sp.volume = Number(call.data.volume_level);
+      sp.state = sp.playing ? "playing" : "paused";
     }
     send(res, 200, { ok: true });
   });

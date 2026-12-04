@@ -376,6 +376,7 @@ const VIEWS = {
   timers: { title: "Timers", render: viewTimers },
   house: { title: "Huis", render: viewHouse },
   map: { title: "Kaart", render: viewMap },
+  music: { title: "Muziek", render: viewMusic },
   photos: { title: "Foto's", render: viewPhotos },
   rewards: { title: "Beloningen", render: viewRewards },
   person: { title: "", render: viewPerson },
@@ -397,6 +398,7 @@ function open(view, arg = null) {
   document.querySelectorAll(".dock button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   renderView(true);
   if (view === "house") pollHouse();
+  if (view === "music") { musicData = null; pollMusic(); }
   if (view === "map") pollMap();
   if (view === "ask") pollAsk();
 }
@@ -741,6 +743,37 @@ function viewHouse(el) {
   el.innerHTML = `${houseData?.demo ? `<p class="empty">Demo — koppel Home Assistant via HA_URL / HA_TOKEN / HA_ENTITIES.</p>` : ""}
     <div class="grid">${devices.map((d) => `<button class="tile ${d.on ? "on" : ""}" data-action="toggle" data-id="${esc(d.id)}" ${d.state === "unavailable" ? "disabled" : ""}>
       <span>${DOMAIN_ICON[d.domain] ?? "⚙️"}</span>${esc(d.name)}<small>${d.domain === "scene" || d.domain === "script" ? "starten" : d.on ? "aan" : "uit"}</small></button>`).join("") || `<div class="empty">Geen apparaten ingesteld.</div>`}</div>`;
+}
+
+// ---------- Muziek: Sonos favourites (Spotify lists, radio) via Home Assistant ----------
+
+let musicData = null;
+let musicTimer = null;
+async function pollMusic() {
+  clearTimeout(musicTimer);
+  if (state.view !== "music") return;
+  musicData = await get("/api/music").catch(() => musicData ?? { data: null, error: "offline" });
+  if (state.view === "music") renderView();
+  musicTimer = setTimeout(pollMusic, 5000);
+}
+
+function viewMusic(el) {
+  if (!musicData) return (el.innerHTML = `<div class="empty">Even luisteren…</div>`);
+  const speakers = musicData.data ?? [];
+  const head = musicData.demo ? `<p class="empty">Demo — koppel Home Assistant met een Sonos.</p>` : musicData.error && !speakers.length ? `<p class="empty">⚠️ Home Assistant niet bereikbaar.</p>` : "";
+  el.innerHTML = head + (speakers.map((sp) => {
+    const off = !sp.available;
+    const vol = sp.volume == null ? "" : `<span class="mu-vol"><button class="btn" data-action="music" data-id="${esc(sp.id)}" data-do="volume" data-value="${Math.max(0, sp.volume - 0.05)}" ${off ? "disabled" : ""}>🔉</button>
+      <b>${Math.round(sp.volume * 100)}</b><button class="btn" data-action="music" data-id="${esc(sp.id)}" data-do="volume" data-value="${sp.volume + 0.05}" ${off || sp.volume >= 0.6 ? "disabled" : ""}>🔊</button></span>`;
+    const ctl = (act, label) => `<button class="btn mu-ctl" data-action="music" data-id="${esc(sp.id)}" data-do="${act}" ${off ? "disabled" : ""}>${label}</button>`;
+    return `<section class="mu-speaker ${off ? "off" : ""}">
+      <div class="mu-now"><span class="mu-name">🔈 ${esc(sp.name)}</span>
+        <span class="mu-track">${off ? "staat uit of is niet thuis" : sp.title ? `${sp.playing ? "♪ " : ""}${esc(sp.title)}${sp.artist ? ` <small>${esc(sp.artist)}</small>` : ""}` : sp.playing ? "speelt" : "stil"}</span>
+        <span class="mu-ctls">${ctl("previous", "⏮")}${ctl(sp.playing ? "pause" : "play", sp.playing ? "⏸" : "▶️")}${ctl("next", "⏭")}${vol}</span></div>
+      <div class="grid">${sp.favorites.map((f) => `<button class="tile ${f.name === sp.source && sp.playing ? "on" : ""}" data-action="music" data-id="${esc(sp.id)}" data-do="favorite" data-value="${esc(f.name)}" ${off ? "disabled" : ""}>
+        <span>${f.radio ? "📻" : "🎵"}</span>${esc(f.name)}</button>`).join("") || `<div class="empty">Geen Sonos-favorieten. Voeg ze toe in de Sonos-app.</div>`}</div>
+    </section>`;
+  }).join("") || `<div class="empty">Geen speakers gevonden.</div>`);
 }
 
 let mapData = null;
@@ -1493,6 +1526,12 @@ const ACTIONS = {
     await api("POST", "/api/home/toggle", { id: b.dataset.id });
     houseData = await get("/api/home");
     renderView();
+  },
+  async music(b) {
+    const value = b.dataset.do === "volume" ? Number(b.dataset.value) : b.dataset.value;
+    b.disabled = true;
+    try { await api("POST", "/api/music", { id: b.dataset.id, action: b.dataset.do, value }); }
+    finally { setTimeout(pollMusic, b.dataset.do === "favorite" ? 1500 : 400); } // Sonos needs a moment before HA shows the new state
   },
   "map-edit": () => { mapEdit = true; renderView(true); },
   "map-edit-done": () => { mapEdit = false; renderView(true); },

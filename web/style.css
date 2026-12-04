@@ -570,4 +570,15 @@ button.day-head { text-align: left; width: 100%; }
 .fd-meal.dragging { position: relative; z-index: 10; opacity: 0.85; filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.25)); }
 .fd.drop { outline: 3px dashed var(--accent); }
 
+/* Muziek */
+.mu-speaker { margin-bottom: 18px; }
+.mu-speaker.off .mu-track { color: var(--muted); font-style: italic; }
+.mu-now { display: flex; align-items: center; gap: 16px; background: var(--card); border-radius: 18px; box-shadow: var(--shadow); padding: 12px 16px; margin-bottom: 12px; }
+.mu-name { font-weight: 700; font-size: 20px; white-space: nowrap; }
+.mu-track { flex: 1; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mu-track small { color: var(--muted); font-size: 14px; }
+.mu-ctls { display: flex; align-items: center; gap: 8px; }
+.mu-ctl { font-size: 22px; min-width: 56px; }
+.mu-vol { display: flex; align-items: center; gap: 6px; margin-left: 10px; }
+.mu-vol b { min-width: 28px; text-align: center; }
 .voice .v-hint { margin-top: 8px; font-size: 15px; opacity: 0.8; }

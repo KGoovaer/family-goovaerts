@@ -25,7 +25,7 @@ test("board shows the family; integrations fall back to demo data", async () => 
   const board = await call("GET", "/api/board");
   assert.equal(board.status, 200);
   assert.equal(board.body.people.length, 4);
-  for (const path of ["/api/calendar", "/api/weather", "/api/bins", "/api/meals", "/api/home", "/api/map"]) {
+  for (const path of ["/api/calendar", "/api/weather", "/api/bins", "/api/meals", "/api/home", "/api/map", "/api/music"]) {
     const r = await call("GET", path);
     assert.equal(r.status, 200, path);
     assert.equal(r.body.demo, true, path);

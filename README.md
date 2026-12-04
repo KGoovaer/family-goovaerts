@@ -61,6 +61,7 @@ All integrations are optional; unconfigured ones show demo data (`DEMO_MODE=off`
 | `GOOGLE_CALENDARS` | `calendarId\|Label\|#color\|emoji;…` — first one receives new events. The emoji is optional: without it the agenda uses the emoji of the family member with the same name, else the initial |
 | `HA_URL`, `HA_TOKEN` | Home Assistant + long-lived token |
 | `HA_ENTITIES` | `light.keuken=Keuken,scene.film=Filmavond,…` shown under Huis; unset = lights and scenes (max 24), never garage/gate/door; covers only when listed |
+| `HA_MUSIC_PLAYERS` | Speakers on Muziek (`media_player.sonos_move=Keuken,…`); unset = every `media_player` with `device_class: speaker` and a source list. The tiles are the speaker's Sonos favourites (add Spotify lists or radio in the Sonos app); volume capped at 60 |
 | `HA_WEATHER_ENTITY` | e.g. `weather.forecast_home`; unset = first `weather.*` entity. Without HA: `WEATHER_LAT`/`WEATHER_LON` via Open-Meteo |
 | `RECYCLE_POSTCODE`, `RECYCLE_STREET`, `RECYCLE_HOUSENUMBER` | bin calendar |
 | `FOOD_PLANNER_URL` | food-planner base URL (cluster-internal is fine; images are proxied) |

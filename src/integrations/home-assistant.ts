@@ -2,7 +2,9 @@
 // HA_WEATHER_ENTITY (e.g. weather.forecast_home), HA_ENTITIES: comma list of lights/switches/scenes/scripts/
 // covers shown as buttons on the "Huis" screen, optionally with a label: "light.keuken=Keuken,scene.film=Filmavond".
 // HA_MAP_AREAS: area → room overrides for the "Kaart" house map (see house-map.ts).
+// HA_MUSIC_PLAYERS: speakers on the "Muziek" screen (see music.ts).
 
+import { musicService, speakers, type Speaker } from "./music.ts";
 import { AREAS_TEMPLATE, buildMap, mainFloorLights, parseAreaMap, toggleable, type HaArea, type MapData } from "./house-map.ts";
 
 export type HaState = { entity_id: string; state: string; attributes: Record<string, any> };
@@ -35,15 +37,17 @@ export class HomeAssistant {
   private onMap = new Set<string>();
   private lastMap: MapData | null = null;
   private areaMap: Map<string, string>;
-  constructor(base: string, token: string, entities: string | undefined, areaMap?: string) {
+  private players: { id: string; label: string | null }[];
+  constructor(base: string, token: string, entities: string | undefined, areaMap?: string, players?: string) {
     this.base = base;
     this.token = token;
     this.entities = parseEntities(entities);
     this.areaMap = parseAreaMap(areaMap);
+    this.players = parseEntities(players);
   }
 
   static fromEnv(env = process.env): HomeAssistant | null {
-    return env.HA_URL && env.HA_TOKEN ? new HomeAssistant(env.HA_URL.replace(/\/$/, ""), env.HA_TOKEN, env.HA_ENTITIES, env.HA_MAP_AREAS) : null;
+    return env.HA_URL && env.HA_TOKEN ? new HomeAssistant(env.HA_URL.replace(/\/$/, ""), env.HA_TOKEN, env.HA_ENTITIES, env.HA_MAP_AREAS, env.HA_MUSIC_PLAYERS) : null;
   }
 
   private async api(path: string, init: RequestInit = {}): Promise<any> {
@@ -124,6 +128,19 @@ export class HomeAssistant {
       service = on ? "turn_off" : "turn_on";
     }
     await this.api(`/api/services/${domain}/${service}`, { method: "POST", body: JSON.stringify({ entity_id: id }) });
+  }
+
+  /** The speakers on the "Muziek" screen, with their Sonos favourites. */
+  async music(): Promise<Speaker[]> {
+    return speakers((await this.api("/api/states")) as HaState[], this.players);
+  }
+
+  /** One control from the wall; only speakers on the Muziek screen and only their own favourites. */
+  async musicControl(id: string, action: string, value: unknown): Promise<void> {
+    const sp = (await this.music()).find((s) => s.id === id);
+    if (!sp) throw new Error("speaker not on the music screen");
+    const { service, data } = musicService(sp, action, value);
+    await this.api(`/api/services/media_player/${service}`, { method: "POST", body: JSON.stringify(data) });
   }
 
   /** "Kaarsen beneden uit": every main-floor light on the map off in one call (never door relays, they're not on it). */

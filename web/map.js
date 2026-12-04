@@ -205,6 +205,7 @@ export function mapHtml(res, { fresh = false, edit = false } = {}) {
       <button class="mm-link" data-action="map-edit">✎ kaart schikken</button>
       <button class="mm-close" data-action="map-lights-off" ${lit(byFloor("gelijkvloers")) ? "" : "disabled"}>Kaarsen beneden uit</button>
       <button class="mm-close" data-action="open" data-view="house">Lichten &amp; scènes</button>
+      <button class="mm-close" data-action="open" data-view="music">Muziek</button>
       <button class="mm-close" data-action="close">Kaart opvouwen</button>`;
   return `${DEFS}<div class="mm ${fresh ? "fresh" : ""} ${edit ? "editing" : ""}">
     <aside class="mm-side">

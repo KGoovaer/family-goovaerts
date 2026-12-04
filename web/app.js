@@ -964,6 +964,8 @@ async function adminSettings() {
     <div class="row"><span class="grow">Food planner</span>${yes(s?.integrations.foodPlanner)}</div>
     <div class="row"><span class="grow">Immich</span>${yes(s?.integrations.immich)}</div>
     <div class="row"><span class="grow">Home Assistant</span>${yes(s?.integrations.homeAssistant)}</div>
+    <div class="row"><span class="grow">Praten met Hermes (spraakherkenning)</span>${yes(s?.integrations.voice?.listen)}</div>
+    <div class="row"><span class="grow">Stem van Hermes</span><span>${s?.integrations.voice?.serverVoice ? "server" : "dit toestel"}</span><button class="btn" data-action="test-voice">🔊 Test</button><span id="voice-test"></span></div>
   </div>
   <form class="form" id="pin-form"><label>Nieuwe ouder-PIN<input name="pin" type="password" inputmode="numeric" pattern="[0-9]*"></label>
     <div class="actions"><button type="button" class="btn primary" data-action="save-pin">PIN wijzigen</button></div></form>
@@ -1336,36 +1338,40 @@ async function voiceSend(blob, token) {
   api("POST", "/api/ask/seen").catch(() => {});
   if (ask.status === "failed") return voiceShow("⚠️", `${q}${esc(ask.error)}`, "error");
   voiceShow("🗣️", `${q}<div class="v-a">${md(ask.answer)}</div>`, "speaking");
-  await say(ask.answer, token);
+  const engine = await say(ask.answer, token);
   if (token === voice.token && voice.phase === "speaking") {
     $("#mic").classList.remove("on");
     voice.phase = "answered";
+    if (!engine) $("#voice .v-text").insertAdjacentHTML("beforeend", `<div class="v-hint">🔇 Dit toestel kan niet praten — het antwoord staat hierboven.</div>`);
     $("#voice").className = "voice answered";
     clearTimeout(voice.hide);
     voice.hide = setTimeout(() => token === voice.token && voice.phase === "answered" && voiceShow("", "", "idle"), 25_000);
   }
 }
 
-/** Speaks text; resolves when done (or roughly when, for Fully's fire-and-forget TTS). */
+/** Speaks text; resolves when done (or roughly when, for Fully's fire-and-forget TTS) with the engine that spoke:
+ *  "server" | "fully" | "browser", or "" when this device has no way to speak (the caller says so instead of staying silent). */
 async function say(text, token) {
   const plain = String(text).replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/https?:\/\/\S+/g, "").replace(/[*_#`>|]/g, "").replace(/^\s*[-•]\s+/gm, "").trim();
-  if (!plain) return;
+  if (!plain) return "server";
   if (state.status?.integrations?.voice?.serverVoice) {
     try {
       const res = await fetch("/api/voice/speak", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: plain }) });
-      if (!res.ok) throw new Error();
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const url = URL.createObjectURL(await res.blob());
-      if (token !== voice.token) return;
+      if (token !== voice.token) return "server";
       voice.audioEl = new Audio(url);
-      await new Promise((resolve) => { voice.audioEl.onended = voice.audioEl.onerror = voice.audioEl.onpause = resolve; voice.audioEl.play().catch(resolve); });
+      await voice.audioEl.play(); // rejects when the browser blocks autoplay: then the tablet's own voice takes over
+      await new Promise((resolve) => { voice.audioEl.onended = voice.audioEl.onerror = voice.audioEl.onpause = resolve; });
       URL.revokeObjectURL(url);
-      return;
-    } catch { /* fall back to the tablet's own voice */ }
+      return "server";
+    } catch (e) { console.warn("server voice failed", e); }
   }
+  if (token !== voice.token) return "";
   if (window.fully?.textToSpeech) {
     window.fully.textToSpeech(plain, "nl-BE");
     await new Promise((r) => (voice.speakTimer = setTimeout(r, 1500 + plain.length * 65)));
-    return;
+    return "fully";
   }
   if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
     const u = new SpeechSynthesisUtterance(plain);
@@ -1373,7 +1379,9 @@ async function say(text, token) {
     u.voice = voices.find((v) => v.lang === "nl-BE") ?? voices.find((v) => v.lang?.startsWith("nl")) ?? null;
     u.lang = u.voice?.lang ?? "nl-BE";
     await new Promise((resolve) => { u.onend = u.onerror = resolve; speechSynthesis.speak(u); });
+    return "browser";
   }
+  return "";
 }
 
 /** Stops speaking/recording/waiting (a newer token makes running flows bail out). */
@@ -1556,6 +1564,13 @@ const ACTIONS = {
   async "stop-alarm"(b) {
     await Promise.all(b.dataset.ids.split(",").map((id) => api("DELETE", `/api/timers/${id}`)));
     await refreshBoard();
+  },
+  async "test-voice"() {
+    const out = $("#voice-test");
+    out.textContent = "…";
+    voiceQuiet();
+    const engine = await say("Hallo, dit is de stem van Hermes. Hoor je mij?", ++voice.token);
+    out.textContent = engine ? `✅ ${{ server: "via de server", fully: "via Fully Kiosk", browser: "via de browser" }[engine]}` : "🔇 geen stem op dit toestel";
   },
   "undo-canvas": () => { pen.ops.pop(); canvasRedraw(); canvasChanged(); },
   "clear-canvas": () => { if (!pen.ops.length && !pen.baseReady) return; pen.ops.push({ wipe: true }); canvasRedraw(); canvasChanged(); },

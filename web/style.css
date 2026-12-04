@@ -581,3 +581,4 @@ button.day-head { text-align: left; width: 100%; }
 .mu-ctl { font-size: 22px; min-width: 56px; }
 .mu-vol { display: flex; align-items: center; gap: 6px; margin-left: 10px; }
 .mu-vol b { min-width: 28px; text-align: center; }
+.voice .v-hint { margin-top: 8px; font-size: 15px; opacity: 0.8; }

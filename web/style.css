@@ -132,7 +132,8 @@ h2 { margin: 0 0 8px; font-size: 14px; letter-spacing: 0.24em; text-transform: u
 .ring { position: absolute; inset: -5px; width: calc(100% + 10px); height: calc(100% + 10px); }
 .ring circle { fill: none; stroke-width: 4.5; }
 .of { margin-top: -10px; position: relative; font-size: 13px; background: var(--card); border: 1.5px solid var(--gold); border-radius: 6px; padding: 0 7px; color: var(--muted); }
-.kid-row { display: flex; align-items: center; gap: 8px; }
+.kid-row { display: flex; align-items: center; gap: 8px; padding: 2px 6px; border-radius: 999px; }
+.kid-row:active { background: rgba(201, 162, 39, 0.25); }
 .kid-name { font-size: 22px; font-weight: 600; }
 .koin { display: inline-flex; align-items: center; gap: 5px; font-size: 18px; font-weight: 600; padding: 1px 10px 1px 3px; border-radius: 999px;
   background: linear-gradient(180deg, #fff6d6, #f3e2b0); border: 1.5px solid var(--gold); box-shadow: inset 0 -2px 0 rgba(115, 86, 20, 0.18); }
@@ -582,3 +583,21 @@ button.day-head { text-align: left; width: 100%; }
 .mu-vol { display: flex; align-items: center; gap: 6px; margin-left: 10px; }
 .mu-vol b { min-width: 28px; text-align: center; }
 .voice .v-hint { margin-top: 8px; font-size: 15px; opacity: 0.8; }
+
+/* stars overlay: every star drawn, in ten-frames */
+.stars { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
+.stars-who { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; font-size: 56px; background: radial-gradient(circle at 50% 40%, #f3dcb7, #e2bf8f);
+  box-shadow: 0 0 0 6px var(--c), 0 0 0 8px rgba(90, 67, 16, 0.4); }
+.tens { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--s) * 0.35); max-width: 100%; }
+.ten { display: grid; grid-template-columns: repeat(5, var(--s)); grid-auto-rows: var(--s); gap: calc(var(--s) * 0.12); padding: calc(var(--s) * 0.18);
+  background: var(--card); border: 2px solid var(--gold); border-radius: calc(var(--s) * 0.25); box-shadow: var(--shadow); }
+.ten i { display: grid; place-items: center; font-style: normal; line-height: 1; }
+.ten .slot { border: 2px dashed rgba(201, 162, 39, 0.45); border-radius: 50%; margin: 18%; }
+.ten .star { font-size: calc(var(--s) * 1.05); color: #e8b923; text-shadow: 0 2px 0 #8a6a17, 0 0 10px rgba(255, 220, 120, 0.7);
+  animation: star-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) var(--d) both; }
+.ten .star.held { color: #e9dcb8; text-shadow: 0 2px 0 #c8b88e; }
+.stars-empty { font-size: 48px; letter-spacing: 0.1em; }
+.stars .btn { font-size: 36px; padding: 8px 36px; }
+@keyframes star-pop { from { transform: scale(0) rotate(-40deg); opacity: 0; } to { transform: scale(1) rotate(0); opacity: 1; } }
+.ten .star.still { animation: none; }
+@media (prefers-reduced-motion: reduce) { .ten .star { animation: none; } }

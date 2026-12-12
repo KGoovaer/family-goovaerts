@@ -233,7 +233,7 @@ function renderPeople() {
       <button class="kid-head" data-action="person" data-id="${p.id}">
         <div class="avatar">${esc(p.emoji)}${ring(p.progress, p.color)}</div>
         <span class="of">${p.progress.done} van ${p.progress.total}</span>
-        <span class="kid-row"><span class="kid-name">${esc(p.name)}</span><span class="koin">${p.points}</span></span>
+        <span class="kid-row" data-action="stars" data-id="${p.id}"><span class="kid-name">${esc(p.name)}</span><span class="koin">${p.points}</span></span>
       </button>
       <div class="items">${items.join("") || `<div class="empty">Alles klaar! 🎉</div>`}</div>
     </div>`;
@@ -380,6 +380,7 @@ const VIEWS = {
   photos: { title: "Foto's", render: viewPhotos },
   rewards: { title: "Beloningen", render: viewRewards },
   person: { title: "", render: viewPerson },
+  stars: { title: "", render: viewStars },
   admin: { title: "Ouders", render: viewAdmin },
   ask: { title: "Vraag het Hermes", render: viewAsk },
   food: { title: "Eten", render: viewFood },
@@ -407,6 +408,7 @@ function close() {
   state.view = null;
   $("#overlay").hidden = true;
   $("#sheet-body").innerHTML = "";
+  delete $("#sheet-body").dataset.stars;
   $(".sheet").classList.remove("map-sheet");
   mapEdit = false;
   document.querySelectorAll(".dock button").forEach((b) => b.classList.toggle("active", b.dataset.action === "home"));
@@ -863,6 +865,37 @@ async function viewRewards(el) {
     ${data.pending.map((q) => `<div class="req"><span class="grow">${esc(names[q.member_id]?.emoji ?? "")} ${esc(names[q.member_id]?.name ?? "")}: ${esc(q.title)} (${q.cost}⭐)</span>
       <button class="btn primary" data-action="decide" data-id="${q.id}" data-d="approve">✓ Goed</button>
       <button class="btn danger" data-action="decide" data-id="${q.id}" data-d="reject">✕</button></div>`).join("") || `<div class="empty">Niets</div>`}`;
+}
+
+// Stars for kids who can't read numbers yet: every star drawn, in ten-frames (2 rows of 5), so "a full box" is ten.
+// Stars already promised to a requested reward are drawn faded.
+const STAR_SIZES = [[1, 92], [2, 70], [4, 54], [6, 40], [10, 30], [Infinity, 22]];
+
+function viewStars(el, first) {
+  const p = state.board?.people.find((x) => x.id === state.viewArg);
+  if (!p) return close();
+  $("#sheet-title").textContent = `${p.emoji} ${p.name}`;
+  const total = Math.max(0, p.points);
+  const held = Math.min(total, Math.max(0, p.pendingPoints ?? 0));
+  const key = `${p.id}/${total}/${held}`;
+  if (!first && el.dataset.stars === key) return; // board polls re-render; don't replay the animation
+  const seen = first || !el.dataset.stars ? 0 : Number(el.dataset.stars.split("/")[1]); // only new stars pop in
+  el.dataset.stars = key;
+  const frames = Math.max(1, Math.ceil(total / 10));
+  const size = STAR_SIZES.find(([max]) => frames <= max)[1];
+  const step = Math.min(90, 1800 / Math.max(total, 1));
+  let i = 0;
+  const frame = () => `<div class="ten">${Array.from({ length: 10 }, () => {
+    const n = i++;
+    if (n >= total) return `<i class="slot"></i>`;
+    return `<i class="star ${n >= total - held ? "held" : ""} ${n < seen ? "still" : ""}" style="--d:${Math.round(Math.max(0, n - seen) * step)}ms">★</i>`;
+  }).join("")}</div>`;
+  el.innerHTML = `<div class="stars" style="--s:${size}px">
+    <div class="stars-who" style="--c:${esc(p.color)}">${esc(p.emoji)}</div>
+    <div class="tens">${Array.from({ length: frames }, frame).join("")}</div>
+    ${total ? "" : `<div class="stars-empty">🙂 ➜ ✅ ➜ ⭐</div>`}
+    <button class="btn primary" data-action="open" data-view="rewards" data-member="${p.id}">🎁</button>
+  </div>`;
 }
 
 async function viewPerson(el) {
@@ -1492,6 +1525,7 @@ const ACTIONS = {
   close,
   open: (b) => open(b.dataset.view, b.dataset.member ? { member: Number(b.dataset.member) } : b.dataset.mode ? { mode: b.dataset.mode } : null),
   person: (b) => open("person", Number(b.dataset.id)),
+  stars: (b) => open("stars", Number(b.dataset.id)),
   async chore(b, e) {
     const done = b.dataset.done === "1";
     if (done) await api("DELETE", `/api/chores/${b.dataset.id}/done`);

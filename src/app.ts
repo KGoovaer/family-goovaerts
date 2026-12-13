@@ -13,7 +13,7 @@ import { Store, isTable } from "./db.ts";
 import { countdowns, currentPart, peopleToday } from "./board.ts";
 import { TtlCache } from "./cache.ts";
 import { isDate, today, TZ } from "./dates.ts";
-import { GoogleCalendar, demoEvents, recurrenceRule, type Repeat } from "./integrations/google-calendar.ts";
+import { GoogleCalendar, NotFound, demoEvents, recurrenceRule, type Repeat } from "./integrations/google-calendar.ts";
 import { HomeAssistant, demoDevices } from "./integrations/home-assistant.ts";
 import { demoMap, mainFloorLights, toggleable } from "./integrations/house-map.ts";
 import { demoMusic, musicService } from "./integrations/music.ts";
@@ -600,6 +600,52 @@ export function createApp(store: Store, integ: Integrations, env = process.env) 
     const ev = await integ.calendar.addEvent({ title, date: body.date, time, durationMin: Number(body.durationMin) || 60, calendar: cal.id, ...repeat });
     cache.clear("calendar:");
     send(res, 201, ev);
+  });
+
+  // Edit or remove an agenda item (ids come from /api/calendar or the summary). `calendar` is optional: without it
+  // every calendar is searched for the id. Recurring: the id of one occurrence changes/removes only that occurrence.
+  r.on("PATCH", "/api/calendar/events/:id", async (req, res, [eid]) => {
+    requireParent(req);
+    if (!integ.calendar) throw new HttpError(400, "Google Calendar is niet gekoppeld");
+    const body = await readJson(req);
+    const calendar = str(body.calendar, 200) || undefined;
+    if (calendar && !integ.calendar.pick(calendar)) throw new HttpError(400, `Onbekende agenda "${calendar}". Kies uit: ${integ.calendar.calendars.map((c) => c.label).join(", ")}`);
+    if (body.date !== undefined && !isDate(body.date)) throw new HttpError(400, "date must be YYYY-MM-DD");
+    // time: "HH:MM" = at that time, "" or null = all day, absent = unchanged
+    if (body.time !== undefined && body.time !== null && body.time !== "" && !/^\d{2}:\d{2}$/.test(String(body.time))) throw new HttpError(400, "time must be HH:MM (or empty for all day)");
+    const durationMin = body.durationMin === undefined ? undefined : Number(body.durationMin);
+    if (durationMin !== undefined && !(durationMin >= 1 && durationMin <= 1440)) throw new HttpError(400, "durationMin must be 1..1440");
+    const title = body.title === undefined ? undefined : str(body.title, 200);
+    if (title === "") throw new HttpError(400, "title can't be empty");
+    try {
+      const ev = await integ.calendar.updateEvent({
+        id: eid, calendar, title, durationMin,
+        location: body.location === undefined ? undefined : str(body.location, 200),
+        date: body.date as string | undefined,
+        time: body.time === undefined ? undefined : body.time ? String(body.time) : null,
+      });
+      cache.clear("calendar:");
+      send(res, 200, ev);
+    } catch (e) {
+      if (e instanceof NotFound) throw new HttpError(404, e.message);
+      if ((e as Error).message === "Niets om te wijzigen") throw new HttpError(400, (e as Error).message);
+      throw e;
+    }
+  });
+
+  r.on("DELETE", "/api/calendar/events/:id", async (req, res, [eid], url) => {
+    requireParent(req);
+    if (!integ.calendar) throw new HttpError(400, "Google Calendar is niet gekoppeld");
+    const calendar = url.searchParams.get("calendar") || undefined;
+    if (calendar && !integ.calendar.pick(calendar)) throw new HttpError(400, `Onbekende agenda "${calendar}". Kies uit: ${integ.calendar.calendars.map((c) => c.label).join(", ")}`);
+    try {
+      const ev = await integ.calendar.deleteEvent({ id: eid, calendar });
+      cache.clear("calendar:");
+      send(res, 200, { deleted: ev });
+    } catch (e) {
+      if (e instanceof NotFound) throw new HttpError(404, e.message);
+      throw e;
+    }
   });
 
   r.on("POST", "/api/redemptions/:id/:decision", async (req, res, [rid, decision]) => {

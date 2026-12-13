@@ -29,6 +29,10 @@ Answer from it; fields with `demo: true` are sample data, say so.
 - Agenda: `POST /api/calendar/events` `{"title","date":"YYYY-MM-DD","time":"HH:MM","durationMin":60,"calendar":"<name>"}`; omit time for all-day.
   `calendar` is one of `summary.calendars` (one per person, e.g. a kid's name): pick the person the event is for;
   omit it for the default (first) calendar. An unknown name returns 400 with the valid names; retry with one of those.
+- Change an agenda item (wrong day/time/title): `PATCH /api/calendar/events/<id>` with only what changes, e.g. `{"date":"2027-02-20"}`,
+  `{"time":"10:30","durationMin":15}`, `{"title":"…"}`; `"time":""` makes it all-day. Remove one: `DELETE /api/calendar/events/<id>`.
+  Get the `id` from `summary.calendar` (or `GET /api/calendar?days=N`); the calendar is found automatically. Fix a mistake by changing
+  or deleting the item, never by adding a second one. Recurring: an id changes/removes one occurrence only.
 - Recurring agenda item ("elke woensdag", "om de twee weken", "elk jaar"): same call plus `"repeat"`, one of
   `daily`, `weekdays`, `weekly`, `biweekly`, `monthly`, `yearly`; `date` is the first occurrence.
   For other patterns send `"rrule"` instead, e.g. `"FREQ=WEEKLY;BYDAY=MO,WE"` or `"FREQ=MONTHLY;BYDAY=1SA"` (first Saturday).

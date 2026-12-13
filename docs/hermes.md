@@ -16,6 +16,8 @@ chores/routines and points, countdowns, text notes, pending reward requests. Fee
 |---|---|
 | Daily brief in the header | `POST /api/brief {"text": "…", "source": "hermes"}` (max 2000 chars; keep it to ~2 lines) |
 | Calendar event | `POST /api/calendar/events {"title", "date": "YYYY-MM-DD", "time": "HH:MM"?, "durationMin"?, "calendar": "Label"?}`; labels in `summary.calendars`, unknown → 400. Recurring: add `"repeat"` (`daily`/`weekdays`/`weekly`/`biweekly`/`monthly`/`yearly`) or `"rrule"` (`FREQ=WEEKLY;BYDAY=MO,WE`), optional end `"until"` or `"count"` |
+| Change a calendar event | `PATCH /api/calendar/events/:id {"title"?, "date"?, "time"?, "durationMin"?, "location"?, "calendar"?}` — only what you send changes; `"time": ""` makes it all-day, a time makes an all-day item timed. Ids: `id` of the events in `summary.calendar` / `GET /api/calendar`. `calendar` is optional (all calendars are searched). Recurring: the id of one occurrence changes only that occurrence |
+| Remove a calendar event | `DELETE /api/calendar/events/:id` (optional `?calendar=Label`); answers with what was removed. Unknown id → 404 |
 | Note on the board | `POST /api/notes {"text", "author": "Hermes", "color": "#d6e9ff"}` |
 | Timer | `POST /api/timers {"label", "minutes"}` |
 | Bonus/correction points | `POST /api/members/:id/points {"delta", "reason"}` |

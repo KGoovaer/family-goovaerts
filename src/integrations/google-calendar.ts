@@ -97,6 +97,9 @@ export function loadServiceAccount(env: NodeJS.ProcessEnv): ServiceAccount | nul
   return sa as ServiceAccount;
 }
 
+/** The event isn't on any of the calendars (anymore). */
+export class NotFound extends Error {}
+
 const b64url = (v: string | Buffer) => Buffer.from(v).toString("base64url");
 
 export class GoogleCalendar {
@@ -147,7 +150,8 @@ export class GoogleCalendar {
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) throw new Error(`Google Calendar ${path.split("?")[0]}: HTTP ${res.status} ${(await res.text()).slice(0, 300)}`);
-    return res.json();
+    const text = await res.text(); // DELETE answers 204 with no body
+    return text ? JSON.parse(text) : null;
   }
 
   /** Events from `from` (inclusive) for `days` days, recurring events expanded, sorted by start. */
@@ -188,6 +192,54 @@ export class GoogleCalendar {
       body.end = { date: addDays(input.date, 1) };
     }
     const e = (await this.api(`/calendars/${encodeURIComponent(cal.id)}/events`, { method: "POST", body: JSON.stringify(body) })) as GoogleEvent;
+    return toEvent(e, cal);
+  }
+
+  /** Finds the calendar an event lives in: the named one, else the first that knows the id (event ids are per calendar). */
+  private async locate(id: string, calendar?: string): Promise<{ cal: CalendarDef; event: GoogleEvent }> {
+    const candidates = calendar ? [this.pick(calendar)].filter((c): c is CalendarDef => Boolean(c)) : this.calendars;
+    if (calendar && !candidates.length) throw new Error(`Unknown calendar: ${calendar}`);
+    for (const cal of candidates) {
+      try {
+        const event = (await this.api(`/calendars/${encodeURIComponent(cal.id)}/events/${encodeURIComponent(id)}`)) as GoogleEvent;
+        if (event.status !== "cancelled") return { cal, event };
+      } catch (e) {
+        if (!/HTTP 404/.test((e as Error).message)) throw e;
+      }
+    }
+    throw new NotFound(`Afspraak ${id} niet gevonden${calendar ? ` in ${calendar}` : ""}`);
+  }
+
+  async deleteEvent(input: { id: string; calendar?: string }): Promise<CalEvent> {
+    const { cal, event } = await this.locate(input.id, input.calendar);
+    await this.api(`/calendars/${encodeURIComponent(cal.id)}/events/${encodeURIComponent(input.id)}`, { method: "DELETE" });
+    return toEvent(event, cal);
+  }
+
+  /** Changes what is given and keeps the rest. `time: null` makes it an all-day event, `time: "HH:MM"` a timed one. */
+  async updateEvent(input: { id: string; calendar?: string; title?: string; location?: string; date?: string; time?: string | null; durationMin?: number }): Promise<CalEvent> {
+    const { cal, event } = await this.locate(input.id, input.calendar);
+    const patch: Record<string, unknown> = {};
+    if (input.title !== undefined) patch.summary = input.title;
+    if (input.location !== undefined) patch.location = input.location;
+
+    const wasAllDay = Boolean(event.start.date);
+    if (input.date !== undefined || input.time !== undefined || (input.durationMin !== undefined && !wasAllDay)) {
+      const date = input.date ?? (event.start.date ?? event.start.dateTime!.slice(0, 10));
+      const time = input.time === undefined ? (wasAllDay ? null : event.start.dateTime!.slice(11, 16)) : input.time;
+      if (time) {
+        const was = wasAllDay ? 60 : Math.round((Date.parse(event.end.dateTime!) - Date.parse(event.start.dateTime!)) / 60_000);
+        const end = new Date(Date.parse(`${date}T${time}:00Z`) + (input.durationMin ?? was) * 60_000).toISOString().slice(0, 19);
+        patch.start = { dateTime: `${date}T${time}:00`, timeZone: TZ, date: null };
+        patch.end = { dateTime: end, timeZone: TZ, date: null };
+      } else {
+        const span = wasAllDay ? Math.max(1, Math.round((Date.parse(event.end.date!) - Date.parse(event.start.date!)) / 86_400_000)) : 1;
+        patch.start = { date, dateTime: null, timeZone: null };
+        patch.end = { date: addDays(date, span), dateTime: null, timeZone: null };
+      }
+    }
+    if (!Object.keys(patch).length) throw new Error("Niets om te wijzigen");
+    const e = (await this.api(`/calendars/${encodeURIComponent(cal.id)}/events/${encodeURIComponent(input.id)}`, { method: "PATCH", body: JSON.stringify(patch) })) as GoogleEvent;
     return toEvent(e, cal);
   }
 }

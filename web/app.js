@@ -132,6 +132,9 @@ function face(label, color) {
 }
 const TODAY_ROWS = 4;
 
+/** How much the board is scaled on screen (fit.js): 1 on the design size and on phones. */
+const scaleOf = (el) => el.getBoundingClientRect().width / (el.offsetWidth || 1) || 1;
+
 const overflows = (el) => el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 1;
 
 function renderAgenda() {
@@ -636,7 +639,7 @@ function canvasFit() {
   const canvas = $("#canvas");
   const box = $("#canvas-box");
   if (!canvas || !box) return;
-  const ratio = window.devicePixelRatio || 1;
+  const ratio = (window.devicePixelRatio || 1) * scaleOf(box); // sharp when the board is scaled up
   canvas.width = box.clientWidth * ratio;
   canvas.height = box.clientHeight * ratio;
   const ctx = canvas.getContext("2d");
@@ -657,6 +660,7 @@ function setupCanvas(baseSrc = null) {
   pen.resize?.disconnect();
   pen.resize = new ResizeObserver(canvasFit);
   pen.resize.observe(box);
+  if (!pen.onResize) addEventListener("resize", pen.onResize = () => canvasFit()); // a rescaled board keeps its layout size
   box.style.setProperty("--nc", pen.paper);
   if (baseSrc) {
     const img = new Image();
@@ -666,7 +670,7 @@ function setupCanvas(baseSrc = null) {
   canvasChanged();
 
   let stroke = null;
-  const pos = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const pos = (e) => { const r = canvas.getBoundingClientRect(), k = scaleOf(canvas); return [(e.clientX - r.left) / k, (e.clientY - r.top) / k]; };
   canvas.onpointerdown = (e) => {
     canvas.setPointerCapture(e.pointerId);
     stroke = { ink: pen.ink, pts: [pos(e)] };
@@ -1146,7 +1150,7 @@ document.addEventListener("click", (e) => { if (Date.now() - mealDropAt < 400) {
 document.addEventListener("pointerdown", (e) => {
   const card = e.target.closest?.(".fd-meal");
   if (!card || e.target.closest(".fd-tools")) return;
-  mealDrag = { card, id: e.pointerId, x: e.clientX, y: e.clientY, on: false, over: null };
+  mealDrag = { card, id: e.pointerId, x: e.clientX, y: e.clientY, k: scaleOf(card), on: false, over: null };
 });
 document.addEventListener("pointermove", (e) => {
   const d = mealDrag;
@@ -1158,7 +1162,7 @@ document.addEventListener("pointermove", (e) => {
     d.card.setPointerCapture(e.pointerId);
     d.card.classList.add("dragging");
   }
-  d.card.style.transform = `translate(${dx}px, ${dy}px)`;
+  d.card.style.transform = `translate(${dx / d.k}px, ${dy / d.k}px)`; // the card lives inside the scaled board
   const col = document.elementsFromPoint(e.clientX, e.clientY).filter((n) => !d.card.contains(n)).map((n) => n.closest(".fd")).find(Boolean) ?? null;
   if (col !== d.over) { d.over?.classList.remove("drop"); d.over = col; col?.classList.add("drop"); }
 });

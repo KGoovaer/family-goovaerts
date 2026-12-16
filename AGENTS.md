@@ -22,7 +22,9 @@ Kitchen wall dashboard for one family (2 adults, 2 kids) on a landscape Galaxy T
   `data: null` + `error`, cached results served stale. The board must keep rendering.
 - Secrets stay server-side; the tablet only talks to this app (Immich thumbnails and food-planner images are proxied).
 - Real family names, birthdays, PINs stay out of git: they live in the DB or `DATA_DIR/family.json`.
-- The wall is one 1280×800 screen with no page scroll; check UI changes at that viewport.
+- The wall is one 1280×800 screen with no page scroll; check UI changes at that viewport. `web/fit.js` scales it to other
+  landscape sizes (≥ 820 px wide: use `var(--W)`/`var(--H)`/`var(--z)`, never `100vw`/`100vh`; divide pointer deltas by the
+  board scale, see `scaleOf`), and the compact media query at the end of `style.css` is the phone layout: check both.
 - UI text is Dutch (nl-BE); code and docs English.
 
 ## Checks

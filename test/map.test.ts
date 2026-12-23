@@ -117,6 +117,7 @@ test("Christmas-light switches show on the map as tree/garland, are toggleable, 
   const states = [
     st("switch.kerstboom_lichtjes", "on", { friendly_name: "Kerstboom lichtjes " }),
     st("switch.kerstlichtjes_trap", "off", { friendly_name: "Kerstlichtjes trap" }),
+    st("switch.kerstboom_lichtjes_child_lock", "off", { friendly_name: "Kerstboom lichtjes  Child lock" }),
     st("switch.boiler", "on", { friendly_name: "Boiler" }),
     st("light.living_spots", "on", { friendly_name: "Living spots" }),
   ];

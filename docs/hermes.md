@@ -23,7 +23,7 @@ chores/routines and points, countdowns, text notes, pending reward requests. Fee
 | Bonus/correction points | `POST /api/members/:id/points {"delta", "reason"}` |
 | Chores, routines, rewards, countdowns, members | `GET/POST /api/admin/:table`, `PUT/DELETE /api/admin/:table/:id` |
 | Approve/reject reward | `POST /api/redemptions/:id/approve` / `reject` |
-| Lights/scenes | `POST /api/home/toggle {"id": "light.keuken"}` (only entities in `HA_ENTITIES`) |
+| Lights/scenes | `POST /api/home/toggle {"id": "light.keuken"}` (only entities on the wall list: `HA_ENTITIES`, or the automatic lights/scenes plus `HA_EXTRA_ENTITIES`) |
 
 Member IDs: `GET /api/board` → `people[].id`.
 

@@ -1,6 +1,8 @@
 // Home Assistant REST API. HA_URL, HA_TOKEN (long-lived access token),
 // HA_WEATHER_ENTITY (e.g. weather.forecast_home), HA_ENTITIES: comma list of lights/switches/scenes/scripts/
 // covers shown as buttons on the "Huis" screen, optionally with a label: "light.keuken=Keuken,scene.film=Filmavond".
+// HA_EXTRA_ENTITIES: same format, added after the automatic lights/scenes (e.g. switches such as Christmas lights);
+// ignored when HA_ENTITIES is set.
 // HA_MAP_AREAS: area → room overrides for the "Kaart" house map (see house-map.ts).
 // HA_MUSIC_PLAYERS: speakers on the "Muziek" screen (see music.ts).
 
@@ -38,16 +40,18 @@ export class HomeAssistant {
   private lastMap: MapData | null = null;
   private areaMap: Map<string, string>;
   private players: { id: string; label: string | null }[];
-  constructor(base: string, token: string, entities: string | undefined, areaMap?: string, players?: string) {
+  private extra: { id: string; label: string | null }[];
+  constructor(base: string, token: string, entities: string | undefined, areaMap?: string, players?: string, extra?: string) {
     this.base = base;
     this.token = token;
     this.entities = parseEntities(entities);
     this.areaMap = parseAreaMap(areaMap);
     this.players = parseEntities(players);
+    this.extra = parseEntities(extra);
   }
 
   static fromEnv(env = process.env): HomeAssistant | null {
-    return env.HA_URL && env.HA_TOKEN ? new HomeAssistant(env.HA_URL.replace(/\/$/, ""), env.HA_TOKEN, env.HA_ENTITIES, env.HA_MAP_AREAS, env.HA_MUSIC_PLAYERS) : null;
+    return env.HA_URL && env.HA_TOKEN ? new HomeAssistant(env.HA_URL.replace(/\/$/, ""), env.HA_TOKEN, env.HA_ENTITIES, env.HA_MAP_AREAS, env.HA_MUSIC_PLAYERS, env.HA_EXTRA_ENTITIES) : null;
   }
 
   private async api(path: string, init: RequestInit = {}): Promise<any> {
@@ -75,14 +79,15 @@ export class HomeAssistant {
     return states.find((s) => s.entity_id.startsWith("weather."))?.entity_id ?? null;
   }
 
-  /** Without HA_ENTITIES: lights and scenes (max 24), lights first. Covers only when listed explicitly. */
+  /** Without HA_ENTITIES: lights and scenes (max 24), lights first, then HA_EXTRA_ENTITIES. Covers only when listed explicitly. */
   private wallList(states: HaState[]): { id: string; label: string | null }[] {
     if (this.entities.length) return this.entities;
-    return states
+    const auto = states
       .filter((s) => AUTO_DOMAINS.includes(s.entity_id.split(".")[0]) && s.state !== "unavailable" && !s.attributes.hidden && !isAccessCover(s))
       .sort((a, b) => AUTO_DOMAINS.indexOf(a.entity_id.split(".")[0]) - AUTO_DOMAINS.indexOf(b.entity_id.split(".")[0]) || String(a.attributes.friendly_name).localeCompare(String(b.attributes.friendly_name)))
       .slice(0, 24)
-      .map((s) => ({ id: s.entity_id, label: null }));
+      .map((s) => ({ id: s.entity_id, label: null as string | null }));
+    return [...auto, ...this.extra.filter((e) => !auto.some((a) => a.id === e.id))];
   }
 
   async devices(): Promise<Device[]> {

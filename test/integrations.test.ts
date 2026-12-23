@@ -115,6 +115,32 @@ test("HA without HA_ENTITIES lists lights/scenes (no doors, no covers) and only 
   }
 });
 
+test("HA_EXTRA_ENTITIES adds switches after the automatic list and makes them toggleable", async () => {
+  const { HomeAssistant } = await import("../src/integrations/home-assistant.ts");
+  const ha = new HomeAssistant("http://ha", "t", undefined, undefined, undefined, "switch.kerstboom=Kerstboom, light.keuken");
+  const states = [
+    { entity_id: "switch.kerstboom", state: "on", attributes: { friendly_name: "Kerstboom lichtjes" } },
+    { entity_id: "switch.boiler", state: "on", attributes: {} },
+    { entity_id: "light.keuken", state: "off", attributes: { friendly_name: "Keuken" } },
+  ];
+  const posted: string[] = [];
+  const orig = globalThis.fetch;
+  globalThis.fetch = (async (url: string) => {
+    if (String(url).endsWith("/api/states")) return Response.json(states);
+    posted.push(String(url));
+    return Response.json([]);
+  }) as typeof fetch;
+  try {
+    const devs = await ha.devices();
+    assert.deepEqual(devs.map((d) => [d.id, d.name, d.on]), [["light.keuken", "Keuken", false], ["switch.kerstboom", "Kerstboom", true]]);
+    await ha.toggle("switch.kerstboom");
+    await assert.rejects(ha.toggle("switch.boiler"), /not on the wall list/);
+    assert.deepEqual(posted, ["http://ha/api/services/switch/toggle"]);
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
+
 test("service account: JSON, base64 JSON; bad values fail without echoing them", async () => {
   const { loadServiceAccount } = await import("../src/integrations/google-calendar.ts");
   const sa = { client_email: "a@b", private_key: "SECRET-KEY-MATERIAL" };

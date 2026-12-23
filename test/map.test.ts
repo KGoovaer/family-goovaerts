@@ -111,3 +111,23 @@ test("HA map: one states + one template call; only map entities toggle, media pl
     globalThis.fetch = orig;
   }
 });
+
+test("Christmas-light switches show on the map as tree/garland, are toggleable, but never count as candles or in 'kaarsen uit'", async () => {
+  const { mainFloorLights } = await import("../src/integrations/house-map.ts");
+  const states = [
+    st("switch.kerstboom_lichtjes", "on", { friendly_name: "Kerstboom lichtjes " }),
+    st("switch.kerstlichtjes_trap", "off", { friendly_name: "Kerstlichtjes trap" }),
+    st("switch.boiler", "on", { friendly_name: "Boiler" }),
+    st("light.living_spots", "on", { friendly_name: "Living spots" }),
+  ];
+  const map = buildMap(states, [{ id: "living_room", name: "Living Room", entities: states.map((s) => s.entity_id) }], new Map());
+  const living = map.rooms.find((r) => r.id === "woonkamer")!;
+  assert.deepEqual(living.lights.map((l) => [l.id, l.name, l.icon ?? null]), [
+    ["switch.kerstboom_lichtjes", "Kerstboom lichtjes", "tree"],
+    ["switch.kerstlichtjes_trap", "Kerstlichtjes trap", "garland"],
+    ["light.living_spots", "Living spots", null],
+  ]);
+  assert.ok(toggleable(map).has("switch.kerstboom_lichtjes"));
+  assert.ok(!toggleable(map).has("switch.boiler"));
+  assert.deepEqual(mainFloorLights(map).map((l) => l.id), ["light.living_spots"]);
+});

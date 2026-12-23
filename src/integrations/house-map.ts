@@ -1,7 +1,7 @@
 // "Kaart": the house map. Rooms come from the 1962 building plans (kelder, gelijkvloers, verdieping);
 // their drawn geometry lives in web/map.js under the same ids. Home Assistant areas are matched to rooms by
 // name (aliases below) or explicitly with HA_MAP_AREAS="area_id=room_id,…". Each room then shows its lights
-// (tappable), media players (TVs), motion/occupancy (footprints), open doors/windows and temperature.
+// (tappable; also Christmas-light switches), media players (TVs), motion/occupancy (footprints), open doors/windows and temperature.
 
 import type { HaState } from "./home-assistant.ts";
 
@@ -36,7 +36,8 @@ export const ROOMS: RoomDef[] = [
   { id: "wc2", label: "WC boven", floor: "verdieping", aliases: ["wc boven", "toilet boven"] },
 ];
 
-export type MapLight = { id: string; name: string; on: boolean; unavailable: boolean };
+/** `icon` is set for Christmas-light switches (drawn as a tree or garland, not counted as candles). */
+export type MapLight = { id: string; name: string; on: boolean; unavailable: boolean; icon?: "tree" | "garland" };
 export type MapMedia = { id: string; name: string; on: boolean; tv: boolean; title: string | null; unavailable: boolean };
 export type MapRoom = {
   id: string; label: string; floor: Floor;
@@ -84,6 +85,10 @@ export function isAccess(s: HaState): boolean {
 /** Light groups (HA groups, Hue rooms) would duplicate their members as one "all lights" candle. */
 export const isGroup = (s: HaState) => Array.isArray(s.attributes.entity_id) || s.attributes.is_hue_group === true;
 
+/** Switches that are just decorative lights (Christmas tree, string lights) belong on the map like lamps. */
+const XMAS = /kerst|christmas|xmas/i;
+const xmasIcon = (s: HaState): "tree" | "garland" => (/boom|tree/i.test(`${s.entity_id} ${s.attributes.friendly_name ?? ""}`) ? "tree" : "garland");
+
 const OFF_MEDIA = ["off", "standby", "unavailable", "unknown"];
 const MOTION = ["motion", "occupancy", "presence"];
 const OPENING = ["door", "window", "garage_door", "opening"];
@@ -93,7 +98,8 @@ function shortName(s: HaState, area: string): string {
   const full = String(s.attributes.friendly_name ?? s.entity_id.split(".")[1].replace(/_/g, " "));
   // "Keuken Spots" in area Keuken → "Spots"
   const stripped = full.toLowerCase().startsWith(area.toLowerCase() + " ") ? full.slice(area.length + 1) : full;
-  return stripped.charAt(0).toUpperCase() + stripped.slice(1);
+  const out = stripped.trim();
+  return out.charAt(0).toUpperCase() + out.slice(1);
 }
 
 function roomFrom(id: string, label: string, floor: Floor, entities: string[], byId: Map<string, HaState>): MapRoom {
@@ -105,6 +111,8 @@ function roomFrom(id: string, label: string, floor: Floor, entities: string[], b
     const dc = s.attributes.device_class;
     if (domain === "light" && !isAccess(s) && !isGroup(s)) {
       room.lights.push({ id: eid, name: shortName(s, label), on: s.state === "on", unavailable: s.state === "unavailable" });
+    } else if (domain === "switch" && XMAS.test(`${eid} ${s.attributes.friendly_name ?? ""}`)) {
+      room.lights.push({ id: eid, name: shortName(s, label), on: s.state === "on", unavailable: s.state === "unavailable", icon: xmasIcon(s) });
     } else if (domain === "media_player") {
       const tv = isTv(s);
       room.media.push({
@@ -163,13 +171,13 @@ export function buildMap(states: HaState[], areas: HaArea[], explicit: Map<strin
   return { rooms, elsewhere, people: peopleFrom(states, members) };
 }
 
-/** Entities the map may toggle: lights and media players placed on it. */
+/** Entities the map may toggle: lights, Christmas-light switches and media players placed on it. */
 export function toggleable(map: MapData): Set<string> {
   return new Set([...map.rooms, ...map.elsewhere].flatMap((r) => [...r.lights, ...r.media].map((d) => d.id)));
 }
 
 /** Lights on the main floor (gelijkvloers) for "kaarsen uit": upstairs (sleeping kids), kelder and outside stay as they are. */
-export const mainFloorLights = (map: MapData) => map.rooms.filter((r) => r.floor === "gelijkvloers").flatMap((r) => r.lights);
+export const mainFloorLights = (map: MapData) => map.rooms.filter((r) => r.floor === "gelijkvloers").flatMap((r) => r.lights).filter((l) => !l.icon);
 
 const st = (entity_id: string, state: string, attributes: Record<string, any> = {}): HaState => ({ entity_id, state, attributes });
 
@@ -183,6 +191,8 @@ export function demoMap(members: Member[] = [], at = Date.now()): MapData {
     st("light.living_staanlamp", "on", { friendly_name: "Staanlamp" }),
     st("light.living_plafond", "off", { friendly_name: "Plafond" }),
     st("light.living_alles", "on", { friendly_name: "Living lights", entity_id: ["light.living_staanlamp", "light.living_plafond"] }),
+    st("switch.living_kerstboom", "on", { friendly_name: "Kerstboom lichtjes " }),
+    st("switch.living_kerst_trap", "off", { friendly_name: "Kerstlichtjes trap" }),
     st("media_player.tv_living", "playing", { friendly_name: "TV", device_class: "tv", media_title: "Bluey" }),
     st("sensor.living_temp", "21.4", { device_class: "temperature" }),
     st("binary_sensor.living_motion", walk === 0 ? "on" : "off", { device_class: "motion" }),
@@ -206,7 +216,7 @@ export function demoMap(members: Member[] = [], at = Date.now()): MapData {
   const areas: HaArea[] = [
     { id: "keuken", name: "Keuken", entities: ["light.keuken_spots", "light.keuken_eiland", "binary_sensor.keuken_motion"] },
     { id: "eetplaats", name: "Eetplaats", entities: ["light.eettafel"] },
-    { id: "living_room", name: "Living", entities: ["light.living_staanlamp", "light.living_plafond", "light.living_alles", "media_player.tv_living", "sensor.living_temp", "binary_sensor.living_motion", "binary_sensor.terrasdeur"] },
+    { id: "living_room", name: "Living", entities: ["light.living_staanlamp", "light.living_plafond", "light.living_alles", "switch.living_kerstboom", "switch.living_kerst_trap", "media_player.tv_living", "sensor.living_temp", "binary_sensor.living_motion", "binary_sensor.terrasdeur"] },
     { id: "studio", name: "Studio", entities: ["light.studio"] },
     { id: "hal", name: "Hal", entities: ["light.hal"] },
     { id: "kamer_1", name: "Slaapkamer 1", entities: ["light.kamer1"] },

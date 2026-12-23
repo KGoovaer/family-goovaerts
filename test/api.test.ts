@@ -140,7 +140,7 @@ test("map toggles demo lights, rejects anything not on it", async () => {
 });
 
 test("lights out on the demo map: main floor only, upstairs and outside untouched", async () => {
-  const lit = async (floor: string) => (await call("GET", "/api/map")).body.data.rooms.filter((r: any) => r.floor === floor).flatMap((r: any) => r.lights).filter((l: any) => l.on).length;
+  const lit = async (floor: string) => (await call("GET", "/api/map")).body.data.rooms.filter((r: any) => r.floor === floor).flatMap((r: any) => r.lights).filter((l: any) => l.on && !l.icon).length;
   const outside = async () => (await call("GET", "/api/map")).body.data.elsewhere.flatMap((r: any) => r.lights).filter((l: any) => l.on).length;
   const [up, out] = [await lit("verdieping"), await outside()];
   assert.ok((await lit("gelijkvloers")) > 0 && up > 0 && out > 0);

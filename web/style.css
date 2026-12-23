@@ -529,6 +529,12 @@ button.day-head { text-align: left; width: 100%; }
 .mm-flame { fill: none; stroke: var(--ink-soft); stroke-dasharray: 1.5 1.2; }
 .mm-candle.on .mm-flame { fill: #f3a63a; stroke: #b5561a; stroke-dasharray: none; transform-origin: 10px 7px; animation: mm-flicker 1.6s ease-in-out infinite alternate; }
 .mm-halo { fill: #ffc64a; opacity: 0.7; filter: url(#mm-glow); animation: mm-glow 2.4s ease-in-out infinite alternate; }
+/* Tree/garland state goes through custom properties: selectors with an ancestor don't reach into <use> shadow trees, inherited variables do. */
+.mm-tree.on, .mm-garland.on { --bulb: #f3a63a; --bulb-line: #b5561a; --foliage: #a9cf8f; --twinkle: running; }
+.mm-foliage { fill: var(--foliage, rgba(86, 128, 70, 0.22)); }
+.mm-bulb { fill: var(--bulb, none); stroke: var(--bulb-line, var(--ink)); stroke-width: 0.9; animation: mm-twinkle 1.4s ease-in-out infinite alternate; animation-play-state: var(--twinkle, paused); }
+.mm-bulb:nth-of-type(even) { animation-delay: -0.7s; }
+@keyframes mm-twinkle { from { opacity: 1; } to { opacity: 0.45; } }
 .mm-screen { fill: rgba(74, 44, 23, 0.12); }
 .mm-media.on .mm-screen { fill: #a9d3ee; animation: mm-tv 1.1s steps(3) infinite; }
 .mm-media.on .mm-music-head { fill: var(--ink); }

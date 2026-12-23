@@ -60,6 +60,8 @@ const DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="t
   <symbol id="mm-candle" viewBox="0 0 20 20"><path class="mm-flame" d="M10 1.2c2 2.6 3 4.2 3 5.6a3 3 0 0 1-6 0c0-1.4 1-3 3-5.6z"/><path class="mm-wick" d="M10 7.4v2.2"/><rect class="mm-wax" x="7" y="9.6" width="6" height="7.4" rx="0.8"/><path class="mm-dish" d="M4.5 17.6h11"/></symbol>
   <symbol id="mm-tv" viewBox="0 0 20 20"><rect class="mm-screen" x="2.2" y="3.8" width="15.6" height="10.4" rx="1.2"/><path class="mm-stand" d="M7 17.4h6M10 14.2v3.2"/></symbol>
   <symbol id="mm-note" viewBox="0 0 20 20"><path class="mm-music" d="M7.5 15.2V4.4l9-2v10.4"/><ellipse class="mm-music-head" cx="5.6" cy="15.4" rx="2.3" ry="1.7"/><ellipse class="mm-music-head" cx="14.6" cy="12.8" rx="2.3" ry="1.7"/></symbol>
+  <symbol id="mm-tree" viewBox="0 0 20 20"><path class="mm-foliage" d="M10 1.4L14.6 8H12.4L16.4 13.6H3.6L7.6 8H5.4Z"/><rect class="mm-wax" x="8.8" y="13.6" width="2.4" height="3.6"/><circle class="mm-bulb" cx="9" cy="7.4" r="1.1"/><circle class="mm-bulb" cx="12.6" cy="11.2" r="1.1"/><circle class="mm-bulb" cx="7" cy="11.6" r="1.1"/><circle class="mm-bulb" cx="10" cy="4.6" r="0.9"/></symbol>
+  <symbol id="mm-garland" viewBox="0 0 20 20"><path d="M1.5 4Q10 10.5 18.5 4"/><circle class="mm-bulb" cx="4" cy="7.6" r="1.5"/><circle class="mm-bulb" cx="7.5" cy="9.2" r="1.5"/><circle class="mm-bulb" cx="10" cy="9.8" r="1.5"/><circle class="mm-bulb" cx="12.5" cy="9.2" r="1.5"/><circle class="mm-bulb" cx="16" cy="7.6" r="1.5"/></symbol>
   <symbol id="mm-foot" viewBox="0 0 10 20"><ellipse cx="5" cy="6.5" rx="3.3" ry="5.2"/><ellipse cx="5" cy="16" rx="2.6" ry="2.8"/></symbol>
 </defs></svg>`;
 
@@ -100,14 +102,14 @@ function footprints(spot, k, seed) {
 }
 
 function deviceUse(d, kind, x, y, s, edit, placed) {
-  const cls = `mm-dev mm-${kind} ${d.on ? "on" : ""} ${d.unavailable ? "gone" : ""} ${edit ? "mm-drag" : ""} ${placed ? "placed" : ""}`;
+  const cls = `mm-dev mm-${d.icon ?? kind} ${d.on ? "on" : ""} ${d.unavailable ? "gone" : ""} ${edit ? "mm-drag" : ""} ${placed ? "placed" : ""}`;
   const title = `${d.name}${d.title ? ` — ${d.title}` : ""}`;
-  const sym = kind === "candle" ? "mm-candle" : d.tv ? "mm-tv" : "mm-note";
+  const sym = d.icon ? `mm-${d.icon}` : kind === "candle" ? "mm-candle" : d.tv ? "mm-tv" : "mm-note";
   // Edit mode: no toggling; the centre is what gets saved when the icon is dropped.
   const act = edit ? `data-cx="${(x + s / 2).toFixed(2)}" data-cy="${(y + s / 2).toFixed(2)}"` : `data-action="map-toggle"`;
   return `<g class="${cls}" ${act} data-id="${esc(d.id)}" role="button" aria-label="${esc(title)}">
     <rect x="${x}" y="${y}" width="${s}" height="${s}" fill="transparent"/>
-    ${d.on && kind === "candle" ? `<circle class="mm-halo" cx="${x + s / 2}" cy="${y + s * 0.32}" r="${s * 0.42}"/>` : ""}
+    ${d.on && kind === "candle" && !d.icon ? `<circle class="mm-halo" cx="${x + s / 2}" cy="${y + s * 0.32}" r="${s * 0.42}"/>` : ""}
     <use href="#${sym}" x="${x + s * 0.08}" y="${y + s * 0.02}" width="${s * 0.84}" height="${s * 0.84}"/>
     ${edit ? `<rect class="mm-drag-box" x="${x}" y="${y}" width="${s}" height="${s}" rx="${s * 0.15}"/>` : ""}
     <title>${esc(title)}</title></g>`;
@@ -132,7 +134,7 @@ function roomSvg(id, geo, room, k, placed, edit) {
   const label = room.label.length > 16 && sw < 3 ? room.label.split(" ").pop() : room.label;
   const sub = [room.temperature != null ? `${String(room.temperature).replace(".", ",")}°` : "", ...room.open.map((o) => `${o} open`)].filter(Boolean).join(" · ");
   const playing = room.media.find((m) => m.on && m.title);
-  const isLit = room.lights.some((l) => l.on);
+  const isLit = room.lights.some((l) => l.on && !l.icon);
   return [`<g class="mm-room ${geo.outside ? "outside" : ""} ${isLit ? "lit" : ""}" data-room="${id}">
     <polygon class="mm-floor" points="${pts(geo.poly)}"/>
     ${room.motion ? footprints(geo.spot, k, id.length) : ""}
@@ -166,7 +168,7 @@ function floorSvg(floor, rooms, k, placed, edit) {
   </svg>`;
 }
 
-const lit = (rooms) => rooms.reduce((n, r) => n + r.lights.filter((l) => l.on).length, 0);
+const lit = (rooms) => rooms.reduce((n, r) => n + r.lights.filter((l) => l.on && !l.icon).length, 0);
 const candles = (n) => (n === 0 ? "alle kaarsen uit" : n === 1 ? "1 kaars brandt" : `${n} kaarsen branden`);
 
 function peopleHtml(people) {
@@ -179,7 +181,7 @@ function elsewhereHtml(rooms) {
   if (!rooms.length) return "";
   return `<h3>Buiten de muren</h3>${rooms.map((r) => `<div class="mm-else">
     <span class="mm-else-name">${esc(r.label)}${r.motion ? " 👣" : ""}${r.open.length ? ` <em>${esc(r.open.join(", "))} open</em>` : ""}</span>
-    <span>${[...r.lights, ...r.media].map((d) => `<button class="mm-mini ${d.on ? "on" : ""}" data-action="map-toggle" data-id="${esc(d.id)}" title="${esc(d.name)}">${r.lights.includes(d) ? "🕯️" : d.tv ? "📺" : "🎵"}</button>`).join("")}</span>
+    <span>${[...r.lights, ...r.media].map((d) => `<button class="mm-mini ${d.on ? "on" : ""}" data-action="map-toggle" data-id="${esc(d.id)}" title="${esc(d.name)}">${d.icon === "tree" ? "🎄" : d.icon ? "✨" : r.lights.includes(d) ? "🕯️" : d.tv ? "📺" : "🎵"}</button>`).join("")}</span>
   </div>`).join("")}`;
 }
 
@@ -195,11 +197,12 @@ export function mapHtml(res, { fresh = false, edit = false } = {}) {
   const motion = data.rooms.some((r) => r.motion);
   const legend = edit
     ? `<h3>Schikken</h3>
-      <p class="mm-hint mm-edit-hint">Sleep een kaars, tv of noot naar waar ze echt staat.<br>Sleep ze buiten het huis om ze terug automatisch te zetten.</p>
+      <p class="mm-hint mm-edit-hint">Sleep een kaars, kerstboom, tv of noot naar waar ze echt staat.<br>Sleep ze buiten het huis om ze terug automatisch te zetten.</p>
       <button class="mm-close mm-done" data-action="map-edit-done">Klaar met schikken</button>`
     : `<h3>Legende</h3>
       <div class="mm-key"><svg viewBox="0 0 20 20" class="mm-dev mm-candle on"><use href="#mm-candle"/></svg> licht aan <i>— tik om te wisselen</i></div>
       <div class="mm-key"><svg viewBox="0 0 20 20" class="mm-dev mm-candle"><use href="#mm-candle"/></svg> licht uit</div>
+      ${data.rooms.some((r) => r.lights.some((l) => l.icon)) ? `<div class="mm-key"><svg viewBox="0 0 20 20" class="mm-dev mm-tree on"><use href="#mm-tree"/></svg> kerstlichtjes</div>` : ""}
       <div class="mm-key"><svg viewBox="0 0 20 20" class="mm-dev mm-media on"><use href="#mm-tv"/></svg> tv aan</div>
       <div class="mm-key"><svg viewBox="0 0 10 20" class="mm-keyfoot"><use href="#mm-foot"/></svg> beweging</div>
       <button class="mm-link" data-action="map-edit">✎ kaart schikken</button>

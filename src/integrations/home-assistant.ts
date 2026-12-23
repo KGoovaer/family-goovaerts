@@ -122,11 +122,11 @@ export class HomeAssistant {
     return map;
   }
 
-  /** Lights and media players shown on the map. Media players get an explicit turn_on/turn_off (not play/pause):
+  /** Lights, Christmas-light switches and media players shown on the map. Media players get an explicit turn_on/turn_off (not play/pause):
    *  HA's toggle does nothing on a TV that is off and "unavailable", turn_on fires its wake-on-LAN automation. */
   async toggleOnMap(id: string): Promise<void> {
     const domain = id.split(".")[0];
-    if (!this.onMap.has(id) || !["light", "media_player"].includes(domain)) throw new Error("entity not on the map");
+    if (!this.onMap.has(id) || !["light", "switch", "media_player"].includes(domain)) throw new Error("entity not on the map");
     let service = "toggle";
     if (domain === "media_player") {
       const on = this.lastMap && [...this.lastMap.rooms, ...this.lastMap.elsewhere].flatMap((r) => r.media).find((m) => m.id === id)?.on;

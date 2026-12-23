@@ -87,6 +87,8 @@ export const isGroup = (s: HaState) => Array.isArray(s.attributes.entity_id) || 
 
 /** Switches that are just decorative lights (Christmas tree, string lights) belong on the map like lamps. */
 const XMAS = /kerst|christmas|xmas/i;
+/** Plugs expose settings as switches too (child lock, …); only the plug itself belongs on the map. */
+const PLUG_SETTING = /child.?lock|backlight|indicator|led.?mode/i;
 const xmasIcon = (s: HaState): "tree" | "garland" => (/boom|tree/i.test(`${s.entity_id} ${s.attributes.friendly_name ?? ""}`) ? "tree" : "garland");
 
 const OFF_MEDIA = ["off", "standby", "unavailable", "unknown"];
@@ -111,7 +113,7 @@ function roomFrom(id: string, label: string, floor: Floor, entities: string[], b
     const dc = s.attributes.device_class;
     if (domain === "light" && !isAccess(s) && !isGroup(s)) {
       room.lights.push({ id: eid, name: shortName(s, label), on: s.state === "on", unavailable: s.state === "unavailable" });
-    } else if (domain === "switch" && XMAS.test(`${eid} ${s.attributes.friendly_name ?? ""}`)) {
+    } else if (domain === "switch" && XMAS.test(`${eid} ${s.attributes.friendly_name ?? ""}`) && !PLUG_SETTING.test(`${eid} ${s.attributes.friendly_name ?? ""}`)) {
       room.lights.push({ id: eid, name: shortName(s, label), on: s.state === "on", unavailable: s.state === "unavailable", icon: xmasIcon(s) });
     } else if (domain === "media_player") {
       const tv = isTv(s);

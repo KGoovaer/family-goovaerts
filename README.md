@@ -19,6 +19,7 @@ built from scratch on the food-planner stack.
 - Idle → album photos full screen (whole photo, blurred fill around it) with a slim strip: clock, weather,
   next appointment, dinner, bins; 22:00–06:30 → dimmed clock. `/?view=fotos` opens it directly
 - Agenda items can repeat (daily, weekdays, weekly, every two weeks, monthly, yearly, or any RRULE via Hermes)
+- The open screen is kept in the URL (`/?view=week&mode=month`, `/?view=food`, …), so a reload comes back to it
 
 Parents manage everything on the wall under **Ouders** (PIN).
 

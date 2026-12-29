@@ -26,6 +26,8 @@ Kitchen wall dashboard for one family (2 adults, 2 kids) on a landscape Galaxy T
   landscape sizes (≥ 820 px wide: use `var(--W)`/`var(--H)`/`var(--z)`, never `100vw`/`100vh`; divide pointer deltas by the
   board scale, see `scaleOf`), and the compact media query at the end of `style.css` is the phone layout: check both.
 - UI text is Dutch (nl-BE); code and docs English.
+- UI copy stays minimal: only what someone acts on; no counts/timestamps nobody acts on (use a `title` tooltip), no
+  `·`/`|` separators between facts (use spacing), no env var names on screen, no gradients/glows beyond the documented look.
 
 ## Checks
 

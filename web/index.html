@@ -15,7 +15,7 @@
 <body>
   <div id="app">
     <header class="top">
-      <div class="brand"><div class="word">GOOVAERTS-WILLEMS</div><small>FAMILIEPORTAAL</small></div>
+      <div class="brand"><div class="word">GOOVAERTS-WILLEMS</div></div>
       <button id="timer-pill" class="timer-pill" data-action="open" data-view="timers"></button>
       <div id="weather" class="weather"></div>
       <div class="when"><div id="date" class="date"></div><div id="time" class="time">--:--</div></div>
@@ -24,7 +24,7 @@
     <main class="board">
       <div class="col">
         <section class="card today-card">
-          <div class="label">Vandaag <em id="today-count"></em><span id="cal-demo" class="demo-tag" hidden>demo</span><button class="label-link" data-action="open" data-view="week" data-mode="day">de dag →</button></div>
+          <div class="label">Vandaag<span id="cal-demo" class="demo-tag" hidden>demo</span><button class="label-link" data-action="open" data-view="week" data-mode="day">de dag →</button></div>
           <div id="agenda" class="agenda"></div>
           <button id="dinner" class="dinner" data-action="open" data-view="food"></button>
         </section>
@@ -36,7 +36,7 @@
       </div>
 
       <section class="card tasks">
-        <div class="label">Taken <em id="tasks-sub"></em></div>
+        <div class="label" id="tasks-label">Taken</div>
         <div id="kids" class="kids"></div>
         <div id="shared" class="shared"></div>
         <div id="countdowns" class="cd-foot"></div>
@@ -52,26 +52,26 @@
     </main>
 
     <nav class="dock">
-      <button class="door" data-action="open" data-view="week">
+      <button class="door" data-action="open" data-view="week" title="Dag, week en maand">
         <svg viewBox="0 0 48 48"><rect x="7" y="10" width="34" height="31" rx="4"/><path d="M7 19h34M16 6v8M32 6v8M14 27h8M14 34h14M28 27h6"/></svg>
-        <span class="door-words"><b>AGENDA</b><span>dag · week · maand</span></span>
+        <span class="door-words"><b>AGENDA</b></span>
       </button>
-      <button class="door" data-action="open" data-view="food">
+      <button class="door" data-action="open" data-view="food" title="Menu en boodschappen">
         <svg viewBox="0 0 48 48"><circle cx="24" cy="25" r="10"/><path d="M8 8v9a3 3 0 0 0 6 0V8M11 17v24M40 8c-4 2-5 7-5 12h5M40 8v33"/></svg>
-        <span class="door-words"><b>ETEN</b><span>menu · boodschappen</span></span>
+        <span class="door-words"><b>ETEN</b></span>
       </button>
-      <button class="door" data-action="open" data-view="rewards">
+      <button class="door" data-action="open" data-view="rewards" title="Punten en beloningen">
         <svg viewBox="0 0 48 48"><path d="M24 40S8 30 8 18a8 8 0 0 1 16-2 8 8 0 0 1 16 2c0 12-16 22-16 22z"/><path d="M17 22l5 5 9-9"/></svg>
-        <span class="door-words"><b>GEZIN</b><span>punten · beloningen</span></span><b id="pending-badge" class="badge" hidden></b>
+        <span class="door-words"><b>GEZIN</b></span><b id="pending-badge" class="badge" hidden></b>
       </button>
       <div class="door door-hermes">
         <button id="mic" class="orb" data-action="mic" aria-label="Praat met Hermes"></button>
-        <button class="door-words" data-action="open" data-view="ask"><b>HERMES</b><span>tik de bol en praat</span></button>
+        <button class="door-words" data-action="open" data-view="ask" title="Tik de bol en praat"><b>HERMES</b></button>
         <b id="ask-badge" class="badge" hidden></b>
       </div>
-      <button class="door" data-action="open" data-view="map">
+      <button class="door" data-action="open" data-view="map" title="Kaart, lichten en muziek">
         <svg viewBox="0 0 48 48"><path d="M6 22L24 8l18 14M11 18v22h26V18"/><path d="M20 40V29h8v11"/></svg>
-        <span class="door-words"><b>HET HUIS</b><span>kaart · lichten · muziek</span></span>
+        <span class="door-words"><b>HET HUIS</b></span>
       </button>
       <button class="door door-small" data-action="open" data-view="admin" aria-label="Ouders">
         <svg viewBox="0 0 48 48"><rect x="11" y="21" width="26" height="20" rx="3"/><path d="M16 21v-6a8 8 0 0 1 16 0v6M24 29v5"/></svg>
@@ -91,7 +91,7 @@
     <div id="photo" class="photo">
       <div id="saver-a" class="ph-layer"><img class="bg" alt=""><img class="fg" alt=""></div>
       <div id="saver-b" class="ph-layer"><img class="bg" alt=""><img class="fg" alt=""></div>
-      <div class="ph-empty">Koppel Immich voor foto's</div>
+      <div class="ph-empty">Nog geen foto's</div>
       <div class="ph-info">
         <div class="ph-clock"><div id="saver-clock" class="time"></div><div id="saver-date" class="date"></div></div>
         <div id="saver-meta" class="ph-meta"></div>

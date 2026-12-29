@@ -132,14 +132,15 @@ function roomSvg(id, geo, room, k, placed, edit) {
   };
   const fs = 0.3 * k;
   const label = room.label.length > 16 && sw < 3 ? room.label.split(" ").pop() : room.label;
-  const sub = [room.temperature != null ? `${String(room.temperature).replace(".", ",")}°` : "", ...room.open.map((o) => `${o} open`)].filter(Boolean).join(" · ");
+  const subs = [room.temperature != null ? `${String(room.temperature).replace(".", ",")}°` : "", ...room.open.map((o) => `${o} open`)].filter(Boolean);
+  const sub = subs.map((t, i) => `<tspan ${i ? `dx="${(fs * 0.6).toFixed(2)}"` : ""}>${esc(t)}</tspan>`).join("");
   const playing = room.media.find((m) => m.on && m.title);
   const isLit = room.lights.some((l) => l.on && !l.icon);
   return [`<g class="mm-room ${geo.outside ? "outside" : ""} ${isLit ? "lit" : ""}" data-room="${id}">
     <polygon class="mm-floor" points="${pts(geo.poly)}"/>
     ${room.motion ? footprints(geo.spot, k, id.length) : ""}
     <text class="mm-label" x="${sx + sw / 2}" y="${sy + fs * 1.1}" font-size="${fs}">${esc(label)}</text>
-    ${sub ? `<text class="mm-sub ${room.open.length ? "warn" : ""}" x="${sx + sw / 2}" y="${sy + fs * 2.2}" font-size="${fs * 0.78}">${esc(sub)}</text>` : ""}
+    ${sub ? `<text class="mm-sub ${room.open.length ? "warn" : ""}" x="${sx + sw / 2}" y="${sy + fs * 2.2}" font-size="${fs * 0.78}">${sub}</text>` : ""}
     ${playing ? `<text class="mm-sub" x="${sx + sw / 2}" y="${geo.spot[1] + geo.spot[3] - 0.08}" font-size="${fs * 0.72}">“${esc(playing.title.slice(0, 22))}”</text>` : ""}
   </g>`, devices.map(icon).join("")];
 }
@@ -169,7 +170,6 @@ function floorSvg(floor, rooms, k, placed, edit) {
 }
 
 const lit = (rooms) => rooms.reduce((n, r) => n + r.lights.filter((l) => l.on && !l.icon).length, 0);
-const candles = (n) => (n === 0 ? "alle kaarsen uit" : n === 1 ? "1 kaars brandt" : `${n} kaarsen branden`);
 
 function peopleHtml(people) {
   if (!people.length) return `<p class="mm-hint">Nog niemand gekoppeld (person.* in Home Assistant).</p>`;
@@ -181,7 +181,7 @@ function elsewhereHtml(rooms) {
   if (!rooms.length) return "";
   return `<h3>Buiten de muren</h3>${rooms.map((r) => `<div class="mm-else">
     <span class="mm-else-name">${esc(r.label)}${r.motion ? " 👣" : ""}${r.open.length ? ` <em>${esc(r.open.join(", "))} open</em>` : ""}</span>
-    <span>${[...r.lights, ...r.media].map((d) => `<button class="mm-mini ${d.on ? "on" : ""}" data-action="map-toggle" data-id="${esc(d.id)}" title="${esc(d.name)}">${d.icon === "tree" ? "🎄" : d.icon ? "✨" : r.lights.includes(d) ? "🕯️" : d.tv ? "📺" : "🎵"}</button>`).join("")}</span>
+    <span>${[...r.lights, ...r.media].map((d) => `<button class="mm-mini ${d.on ? "on" : ""}" data-action="map-toggle" data-id="${esc(d.id)}" title="${esc(d.name)}">${d.icon === "tree" ? "🎄" : d.icon ? "💡" : r.lights.includes(d) ? "🕯️" : d.tv ? "📺" : "🎵"}</button>`).join("")}</span>
   </div>`).join("")}`;
 }
 
@@ -193,8 +193,7 @@ export function mapHtml(res, { fresh = false, edit = false } = {}) {
   }
   const byFloor = (f) => data.rooms.filter((r) => r.floor === f);
   const page = (f, label, k, cls) => `<section class="mm-page ${cls}">
-      <h3>${label} <small>· ${cls === "small" ? `${lit(byFloor(f))} 🕯️` : candles(lit(byFloor(f)))}</small></h3>${floorSvg(f, byFloor(f), k, res.spots ?? {}, edit)}</section>`;
-  const motion = data.rooms.some((r) => r.motion);
+      <h3>${label}</h3>${floorSvg(f, byFloor(f), k, res.spots ?? {}, edit)}</section>`;
   const legend = edit
     ? `<h3>Schikken</h3>
       <p class="mm-hint mm-edit-hint">Sleep een kaars, kerstboom, tv of noot naar waar ze echt staat.<br>Sleep ze buiten het huis om ze terug automatisch te zetten.</p>
@@ -212,9 +211,8 @@ export function mapHtml(res, { fresh = false, edit = false } = {}) {
       <button class="mm-close" data-action="close">Kaart opvouwen</button>`;
   return `${DEFS}<div class="mm ${fresh ? "fresh" : ""} ${edit ? "editing" : ""}">
     <aside class="mm-side">
-      <div class="mm-cartouche"><small>De</small><b>Sluipwegwijzer</b><span>van ons huis</span>${res.demo ? `<em class="mm-demo">demo — koppel Home Assistant</em>` : ""}</div>
+      <div class="mm-cartouche"><small>De</small><b>Sluipwegwijzer</b><span>van ons huis</span>${res.demo ? `<em class="mm-demo">voorbeeld</em>` : ""}</div>
       <h3>Wie is waar</h3>${peopleHtml(data.people)}
-      ${motion ? `<p class="mm-hint">👣 voetstappen: er beweegt iets</p>` : ""}
       ${legend}
     </aside>
     ${page("gelijkvloers", "Gelijkvloers", 1, "main")}

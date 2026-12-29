@@ -89,8 +89,9 @@ function renderWeather() {
   const w = state.weather?.data;
   if (!w) return ($("#weather").innerHTML = "");
   const d = w.days[0];
+  $("#weather").title = WEATHER_WORD[w.now.condition] ?? "";
   $("#weather").innerHTML = `<span class="w-icon">${WEATHER_ICON[w.now.condition] ?? "🌡️"}</span><span class="w-temp">${deg(w.now.temp)}</span>
-    <span class="w-word">${esc(WEATHER_WORD[w.now.condition] ?? "")}${d ? `<small>${deg(d.max)} / ${deg(d.min)}</small>` : ""}</span>`;
+    ${d ? `<span class="w-range"><span>${deg(d.max)}</span><span>${deg(d.min)}</span></span>` : ""}`;
 }
 
 function renderBins() {
@@ -113,9 +114,8 @@ function binsLine() {
 
 function renderBrief() {
   const b = state.board?.brief;
-  $("#brief").innerHTML = b?.text
-    ? `<div class="label">Hermes zegt <em>${esc(new Date(b.at).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }))}</em></div><div class="txt">${esc(b.text)}</div>`
-    : `<div class="label">Hermes</div><div class="txt">Nog geen dagbericht. Tik op de gouden bol onderaan en vraag maar iets.</div>`;
+  $("#brief").title = b?.at ? new Date(b.at).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }) : "";
+  $("#brief").innerHTML = `<div class="label">Hermes</div><div class="txt">${b?.text ? esc(b.text) : "Nog geen dagbericht."}</div>`;
 }
 
 // ---------- agenda ----------
@@ -143,12 +143,13 @@ function renderAgenda() {
   const today = localDate();
   const now = Date.now();
 
+  // Nothing until the first answer: no "nothing planned" flashing before the calendar is in.
+  if (!state.calendar) return;
   const todays = events.filter((e) => eventDays(e).includes(today));
   const earlier = todays.filter((e) => !e.allDay && Date.parse(e.end) < now);
   const timed = todays.filter((e) => !e.allDay && Date.parse(e.end) >= now);
   const rows = [...timed, ...todays.filter((e) => e.allDay)];
   const n = todays.length;
-  $("#today-count").textContent = n ? `${n} ${n === 1 ? "ding" : "dingen"}` : "";
 
   // The card has a fixed height, so fit what is shown to it: as many upcoming rows as fit (with a "+n meer" line),
   // then faded earlier ones while there is still room, so the card isn't empty in the evening.
@@ -156,10 +157,9 @@ function renderAgenda() {
   const html = (nBefore, nShown) => {
     const before = nBefore ? earlier.slice(earlier.length - nBefore) : [];
     const shown = rows.slice(0, nShown);
-    let h = before.map((e) => eventHtml(e, false, true)).join("") + shown.map((e, i) => eventHtml(e, i === 0 && !e.allDay)).join("");
+    let h = before.map((e) => eventHtml(e, true)).join("") + shown.map((e) => eventHtml(e)).join("");
     if (!rows.length) h += `<div class="more-line">${n ? "Niets meer vandaag." : "Niets gepland vandaag."}</div>`;
-    const bits = [rows.length > nShown ? `+${rows.length - nShown} meer` : "", earlier.length > nBefore ? `${earlier.length - nBefore} eerder` : ""].filter(Boolean);
-    if (bits.length) h += `<div class="more-line">${bits.join(" · ")}</div>`;
+    if (rows.length > nShown) h += `<button class="more-line" data-action="open" data-view="week" data-mode="day">+${rows.length - nShown} meer</button>`;
     if (state.calendar?.error) h += `<div class="more-line">⚠️ Agenda niet bereikbaar</div>`;
     return h;
   };
@@ -185,17 +185,17 @@ function renderAgenda() {
   }
   const soon = $("#soon");
   const card = soon.closest(".soon");
-  const soonHtml = (k) => lines.slice(0, k).join("") + (k < lines.length ? `<div class="more-line">+${lines.length - k} meer</div>` : "") || `<div class="empty">Een rustige week.</div>`;
+  const soonHtml = (k) => lines.slice(0, k).join("") + (k < lines.length ? `<button class="more-line" data-action="open" data-view="week">+${lines.length - k} meer</button>` : "") || `<div class="empty">Een rustige week.</div>`;
   let k = lines.length;
   soon.innerHTML = soonHtml(k);
   while (k > 1 && overflows(card)) soon.innerHTML = soonHtml(--k);
   renderCountdowns();
 }
 
-function eventHtml(e, next, past = false) {
-  return `<div class="ev ${next ? "next" : ""} ${past ? "past" : ""}"><div class="t">${e.allDay ? "hele dag" : esc(timeOf(e.start))}</div>
+function eventHtml(e, past = false) {
+  return `<div class="ev ${past ? "past" : ""}"><div class="t">${e.allDay ? "hele dag" : esc(timeOf(e.start))}</div>
     ${face(e.calendar, e.color)}
-    <div class="n">${next ? `<span class="next">VOLGENDE</span>` : ""}${esc(e.title)}${!next && e.location ? `<small>${esc(e.location)}</small>` : ""}</div></div>`;
+    <div class="n">${esc(e.title)}${e.location ? `<small>${esc(e.location)}</small>` : ""}</div></div>`;
 }
 
 function renderCountdowns() {
@@ -204,8 +204,7 @@ function renderCountdowns() {
   const i = Math.floor(Date.now() / 10_000) % cds.length;
   const c = cds[i];
   const when = c.days === 0 ? "vandaag!" : c.days === 1 ? "morgen" : `${c.days} dagen`;
-  $("#countdowns").innerHTML = `<span class="e">${esc(c.emoji)}</span><span>${esc(c.title)} ·</span> <b>${when}</b>
-    ${cds.length > 1 ? `<span class="pager">${cds.map((_, j) => `<i class="${j === i ? "on" : ""}"></i>`).join("")}</span>` : ""}`;
+  $("#countdowns").innerHTML = `<span class="e">${esc(c.emoji)}</span><span class="cd-t">${esc(c.title)}</span><b>${when}</b>`;
 }
 
 // ---------- people ----------
@@ -227,15 +226,14 @@ function renderPeople() {
   const kids = b.people.filter((p) => p.role === "child");
   const parents = b.people.filter((p) => p.role === "parent" && (p.chores.length || p.routines.length));
   const shown = [...kids, ...parents];
-  $("#tasks-sub").textContent = `vandaag · ${b.part === "morning" ? "ochtend" : "avond"} nu`;
+  $("#tasks-label").title = b.part === "morning" ? "Ochtend" : "Avond";
   $("#kids").style.setProperty("--n", Math.max(1, Math.min(shown.length, 3)));
   $("#kids").innerHTML = shown.map((p) => {
     const routines = p.routines.filter((r) => r.part === b.part);
     const items = [...routines.map((r) => itemHtml("routine", r, p.id)), ...p.chores.map((c) => itemHtml("chore", c, p.id))];
     return `<div class="kid">
-      <button class="kid-head" data-action="person" data-id="${p.id}">
+      <button class="kid-head" data-action="person" data-id="${p.id}" title="${p.progress.done} van ${p.progress.total}">
         <div class="avatar">${esc(p.emoji)}${ring(p.progress, p.color)}</div>
-        <span class="of">${p.progress.done} van ${p.progress.total}</span>
         <span class="kid-row" data-action="stars" data-id="${p.id}"><span class="kid-name">${esc(p.name)}</span><span class="koin">${p.points}</span></span>
       </button>
       <div class="items">${items.join("") || `<div class="empty">Alles klaar! 🎉</div>`}</div>
@@ -266,37 +264,36 @@ function renderDinner() {
   const today = localDate();
   const tonight = m?.meals.find((x) => x.date === today);
   const tomorrow = m?.meals.find((x) => x.date === addDays(today, 1));
-  $("#dinner").innerHTML = `${PLATE}<span class="lbl">DINER</span>
-    <span><span class="ttl">${esc(tonight?.title ?? "Nog niet gepland")}</span>
-    <span class="sub">${tomorrow ? `morgen: ${esc(tomorrow.title)}` : ""}${m?.shoppingOpen ? ` · 🛒 ${m.shoppingOpen} op de lijst` : ""}</span></span>`;
+  $("#dinner").innerHTML = `${PLATE}
+    <span><span class="ttl">${state.meals ? esc(tonight?.title ?? "Nog niet gepland") : "&nbsp;"}</span>
+    <span class="sub">${tomorrow ? `<span>Morgen: ${esc(tomorrow.title)}</span>` : ""}${m?.shoppingOpen ? `<span>🛒 ${m.shoppingOpen} op de lijst</span>` : ""}</span></span>`;
 }
 
 function renderMemory() {
   const mem = state.memory;
   const photo = mem.length ? mem[Math.floor(Date.now() / 60_000) % mem.length] : state.random[0];
   if (!photo) {
-    $("#memory").innerHTML = `<div class="ph">${MOUNTAINS}</div><div class="cap"><b>Foto's</b><small>het familiealbum</small></div>`;
+    $("#memory").innerHTML = `<div class="ph">${MOUNTAINS}</div><div class="cap"><b>Foto's</b></div>`;
     return;
   }
   const year = photo.date?.slice(0, 4);
   const cap = photo.yearsAgo
-    ? `<b>Op deze dag, ${esc(year ?? "")}</b><small>${photo.yearsAgo === 1 ? "vorig jaar" : `${photo.yearsAgo} jaar geleden`}</small>`
-    : `<b>Uit het album</b><small>${photo.date ? esc(new Date(photo.date + "T12:00:00").toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" })) : ""}</small>`;
-  $("#memory").innerHTML = `<div class="ph"><img src="/api/photos/${esc(photo.id)}" alt=""><span class="open">Open</span></div><div class="cap">${cap}</div>`;
+    ? `<b>Op deze dag, ${esc(year ?? "")}</b>`
+    : `<b>${photo.date ? esc(new Date(photo.date + "T12:00:00").toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" })) : "Foto's"}</b>`;
+  $("#memory").innerHTML = `<div class="ph"><img src="/api/photos/${esc(photo.id)}" alt=""></div><div class="cap">${cap}</div>`;
 }
 
 function renderNotes() {
   const n = state.board?.notes?.[0];
   const body = !n ? `<span class="empty">Nog geen briefje</span>`
     : n.kind === "drawing" ? `<img src="${esc(n.image)}" alt="">` : esc(n.text);
-  $("#notes").innerHTML = `<div class="label">Het briefje</div><div class="slip-body">${body}</div>
-    <div class="slip-foot">→ ${n ? "Tik om te lezen" : "Tik om te schrijven"}</div>`;
+  $("#notes").innerHTML = `<div class="label">Het briefje</div><div class="slip-body">${body}</div>`;
 }
 
 const noteHtml = (n, i, _a, del = false) => `
   <div class="note ${del ? "editable" : ""}" ${del ? `data-action="edit-note" data-id="${n.id}"` : ""} style="--nc:${esc(n.color)};--r:${(i % 3) - 1}deg">${del ? `<button class="del" data-action="del-note" data-id="${n.id}">✕</button>` : ""}
     ${n.kind === "drawing" ? `<img src="${esc(n.image)}" alt="">${n.text ? esc(n.text) : ""}` : esc(n.text)}
-    <small>${esc(n.author)} · ${esc(new Date(n.at).toLocaleDateString(LOCALE, { day: "numeric", month: "short" }))}${del ? " · ✏️ tik om te wijzigen" : ""}</small></div>`;
+    <small>${n.author ? `<span>${esc(n.author)}</span>` : ""}<span>${esc(new Date(n.at).toLocaleDateString(LOCALE, { day: "numeric", month: "short" }))}</span></small></div>`;
 
 function fmtLeft(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -333,7 +330,7 @@ function renderTimerList() {
   if (!el) return;
   const now = Date.now() + clockSkew;
   el.innerHTML = (state.board?.timers ?? []).map((t) => `
-    <div class="req"><span class="grow">⏲️ ${esc(t.label)}</span><b>${t.ends_at <= now ? "Klaar!" : fmtLeft(t.ends_at - now)}</b>
+    <div class="req"><span class="grow">${esc(t.label)}</span><b>${t.ends_at <= now ? "Klaar!" : fmtLeft(t.ends_at - now)}</b>
     <button class="btn danger" data-action="del-timer" data-id="${t.id}">✕</button></div>`).join("");
 }
 
@@ -355,7 +352,7 @@ function confetti(x, y) {
   for (let i = 0; i < 14; i++) {
     const s = document.createElement("div");
     s.className = "confetti";
-    s.textContent = ["⭐", "🎉", "✨", "🌟"][i % 4];
+    s.textContent = ["⭐", "🎉"][i % 2];
     s.style.left = x + "px";
     s.style.top = y + "px";
     s.style.setProperty("--dx", `${(Math.random() - 0.5) * 260}px`);
@@ -389,6 +386,17 @@ const VIEWS = {
   food: { title: "Eten", render: viewFood },
 };
 
+/** The open overlay (and the agenda mode) live in the URL, so a refresh comes back to the same screen. */
+function syncUrl() {
+  const q = new URLSearchParams();
+  if (VIEWS[state.view] && !["person", "stars"].includes(state.view)) {
+    q.set("view", state.view);
+    if (state.view === "week" && cal.mode !== "week") q.set("mode", cal.mode);
+  }
+  const url = location.pathname + (q.toString() ? `?${q}` : "");
+  if (url !== location.pathname + location.search) history.replaceState(null, "", url);
+}
+
 function open(view, arg = null) {
   state.view = view;
   state.viewArg = arg;
@@ -400,6 +408,7 @@ function open(view, arg = null) {
   mapFresh = view === "map";
   if (view === "map") { mapData = null; mapDrawnUntil = 0; } // never show last time's map: wait for fresh data so the ink is drawn again, every open
   document.querySelectorAll(".dock button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+  syncUrl();
   renderView(true);
   if (view === "house") pollHouse();
   if (view === "music") { musicData = null; pollMusic(); }
@@ -414,6 +423,7 @@ function close() {
   delete $("#sheet-body").dataset.stars;
   $(".sheet").classList.remove("map-sheet");
   mapEdit = false;
+  syncUrl();
   document.querySelectorAll(".dock button").forEach((b) => b.classList.toggle("active", b.dataset.action === "home"));
 }
 
@@ -479,7 +489,7 @@ function viewWeek(el) {
   const today = localDate();
   const onToday = today >= from && today < addDays(from, days);
   const modes = [["day", "Dag"], ["week", "Week"], ["month", "Maand"]];
-  const body = cal.adding ? calAddForm() : cal.mode === "day" ? calDay(events) : cal.mode === "week" ? calWeek(events) : calMonth(events);
+  const body = cal.adding ? calAddForm() : cal.mode === "day" ? calDay(events, loading) : cal.mode === "week" ? calWeek(events) : calMonth(events);
   el.innerHTML = `<div class="cal">
     <div class="food-bar cal-bar"><div class="tabs">${modes.map(([m, l]) => `<button class="chip ${cal.mode === m ? "on" : ""}" data-action="cal-mode" data-mode="${m}">${l}</button>`).join("")}</div>
       <div class="food-nav"><button class="chip" data-action="cal-step" data-d="-1">◀</button><b class="cal-title">${esc(calTitle())}</b><button class="chip" data-action="cal-step" data-d="1">▶</button></div>
@@ -500,9 +510,10 @@ function calAddForm() {
     ${cals.length ? `<div class="wide who"><span>Voor wie?</span><div class="who-list">${cals.map((c, i) => `<label class="who-chip"><input type="radio" name="calendar" value="${esc(c.label)}" ${i === 0 ? "checked" : ""}>
       <span style="--c:${esc(c.color)}">${face(c.label, c.color)}${esc(c.label)}</span></label>`).join("")}</div></div>` : ""}
     <label>Datum<input name="date" type="date" value="${esc(a.date)}"></label>
-    <label>Uur (leeg = hele dag)<input name="time" type="time" value="${esc(a.time ?? "")}"></label>
+    <label title="Leeg = hele dag">Uur<input name="time" type="time" value="${esc(a.time ?? "")}"></label>
     <label>Hoe lang?<select name="durationMin">${durs.map(([v, t]) => `<option value="${v}" ${v === 60 ? "selected" : ""}>${t}</option>`).join("")}</select></label>
     <label>Herhalen<select name="repeat">${REPEAT_OPTS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label>
+    <label title="Leeg = altijd">Herhalen tot<input name="until" type="date"></label>
     <div class="actions"><button type="button" class="btn" data-action="cal-add-cancel">Annuleren</button>
       <button type="button" class="btn primary" data-action="cal-add-save" ${on ? "" : "disabled"}>📅 Toevoegen</button>
       ${on ? "" : `<span class="empty">Google Agenda is niet gekoppeld.</span>`}</div></form>`;
@@ -520,7 +531,7 @@ function calWeek(events) {
     const meal = mealOn(date);
     const t = date === today;
     return `<div class="wd ${t ? "today" : ""} ${date < today ? "gone" : ""}"><button class="day-head ${t ? "today" : ""}" data-action="cal-day" data-date="${date}">${esc(dayName(date, { weekday: "short", day: "numeric" }))}</button>
-      ${evs.map((e) => eventHtml(e, false, isPast(e))).join("") || `<div class="empty">—</div>`}
+      ${evs.map((e) => eventHtml(e, isPast(e))).join("")}
       ${meal ? `<div class="meal">🍽️ ${esc(meal.title)}</div>` : ""}</div>`;
   }).join("")}</div>`;
 }
@@ -545,7 +556,7 @@ function calMonth(events) {
 }
 
 /** Day view: all-day strip, then an hour grid with timed events side by side when they overlap. */
-function calDay(events) {
+function calDay(events, loading = false) {
   const date = cal.anchor;
   const evs = events.filter((e) => eventDays(e).includes(date));
   const allDay = evs.filter((e) => e.allDay);
@@ -589,7 +600,7 @@ function calDay(events) {
   ].filter(Boolean).join("");
   return `<div class="cal-day">
     ${strip ? `<div class="allday">${strip}</div>` : ""}
-    <div class="hours">${hours}<div class="lane" data-action="cal-slot" data-first="${first}" data-last="${last}">${blocks}${now}</div>${timed.length || allDay.length ? "" : `<div class="empty nothing">Niets gepland.</div>`}</div></div>`;
+    <div class="hours">${hours}<div class="lane" data-action="cal-slot" data-first="${first}" data-last="${last}">${blocks}${now}</div>${timed.length || allDay.length || loading ? "" : `<div class="empty nothing">Niets gepland.</div>`}</div></div>`;
 }
 
 const NOTE_COLORS = ["#fff4a8", "#ffd6e0", "#d4f1d4", "#d6e9ff", "#ffe2c4"];
@@ -603,7 +614,7 @@ function viewNotes(el) {
   el.dataset.static = "1";
   const notes = state.board?.notes ?? [];
   if (notesUi.mode === "list") {
-    el.innerHTML = `<div class="notes-top"><button class="btn primary" data-action="note-new">✏️ Nieuw briefje</button><span class="notes-count">${notes.length ? `${notes.length} ${notes.length === 1 ? "briefje" : "briefjes"} — tik er een om te wijzigen` : "Nog geen briefjes"}</span></div>
+    el.innerHTML = `<div class="notes-top"><button class="btn primary" data-action="note-new">✏️ Nieuw briefje</button><span class="notes-count">${notes.length ? "Tik een briefje om het te wijzigen" : "Nog geen briefjes"}</span></div>
       <div class="note-list">${notes.map((n, i) => noteHtml(n, i, null, true)).join("")}</div>`;
     return;
   }
@@ -731,8 +742,8 @@ const TIMER_PRESETS = [["🥚", "Eitjes", 7], ["🍝", "Pasta", 10], ["🍕", "P
 function viewTimers(el) {
   el.dataset.static = "1";
   el.innerHTML = `<div id="running-timers"></div><div class="grid">${TIMER_PRESETS.map(([e, l, m]) => `<button class="tile" data-action="timer" data-label="${l}" data-min="${m}"><span>${e}</span>${l}<small>${m} min</small></button>`).join("")}</div>
-    <h2 class="section-title">Zelf instellen</h2>
-    <div class="grid">${[1, 3, 5, 15, 20, 25, 60].map((m) => `<button class="tile" data-action="timer" data-label="Timer" data-min="${m}"><span>⏲️</span>${m} min</button>`).join("")}</div>`;
+    <h2 class="section-title">Andere tijd</h2>
+    <div class="grid">${[1, 3, 5, 15, 20, 25, 60].map((m) => `<button class="tile" data-action="timer" data-label="Timer" data-min="${m}">${m} min</button>`).join("")}</div>`;
 }
 
 let houseData = null;
@@ -746,7 +757,7 @@ async function pollHouse() {
 const DOMAIN_ICON = { light: "💡", switch: "🔌", scene: "🎬", script: "▶️", cover: "🪟", fan: "🌀", media_player: "🔊", input_boolean: "🔘" };
 function viewHouse(el) {
   const devices = houseData?.data ?? [];
-  el.innerHTML = `${houseData?.demo ? `<p class="empty">Demo — koppel Home Assistant via HA_URL / HA_TOKEN / HA_ENTITIES.</p>` : ""}
+  el.innerHTML = `${houseData?.demo ? `<p class="empty">Voorbeeld: Home Assistant is niet gekoppeld.</p>` : ""}
     <div class="grid">${devices.map((d) => `<button class="tile ${d.on ? "on" : ""}" data-action="toggle" data-id="${esc(d.id)}" ${d.state === "unavailable" ? "disabled" : ""}>
       <span>${DOMAIN_ICON[d.domain] ?? "⚙️"}</span>${esc(d.name)}<small>${d.domain === "scene" || d.domain === "script" ? "starten" : d.on ? "aan" : "uit"}</small></button>`).join("") || `<div class="empty">Geen apparaten ingesteld.</div>`}</div>`;
 }
@@ -766,15 +777,15 @@ async function pollMusic() {
 function viewMusic(el) {
   if (!musicData) return (el.innerHTML = `<div class="empty">Even luisteren…</div>`);
   const speakers = musicData.data ?? [];
-  const head = musicData.demo ? `<p class="empty">Demo — koppel Home Assistant met een Sonos.</p>` : musicData.error && !speakers.length ? `<p class="empty">⚠️ Home Assistant niet bereikbaar.</p>` : "";
+  const head = musicData.demo ? `<p class="empty">Voorbeeld: Home Assistant is niet gekoppeld.</p>` : musicData.error && !speakers.length ? `<p class="empty">⚠️ Home Assistant niet bereikbaar.</p>` : "";
   el.innerHTML = head + (speakers.map((sp) => {
     const off = !sp.available;
     const vol = sp.volume == null ? "" : `<span class="mu-vol"><button class="btn" data-action="music" data-id="${esc(sp.id)}" data-do="volume" data-value="${Math.max(0, sp.volume - 0.05)}" ${off ? "disabled" : ""}>🔉</button>
       <b>${Math.round(sp.volume * 100)}</b><button class="btn" data-action="music" data-id="${esc(sp.id)}" data-do="volume" data-value="${sp.volume + 0.05}" ${off || sp.volume >= 0.6 ? "disabled" : ""}>🔊</button></span>`;
     const ctl = (act, label) => `<button class="btn mu-ctl" data-action="music" data-id="${esc(sp.id)}" data-do="${act}" ${off ? "disabled" : ""}>${label}</button>`;
     return `<section class="mu-speaker ${off ? "off" : ""}">
-      <div class="mu-now"><span class="mu-name">🔈 ${esc(sp.name)}</span>
-        <span class="mu-track">${off ? "staat uit of is niet thuis" : sp.title ? `${sp.playing ? "♪ " : ""}${esc(sp.title)}${sp.artist ? ` <small>${esc(sp.artist)}</small>` : ""}` : sp.playing ? "speelt" : "stil"}</span>
+      <div class="mu-now"><span class="mu-name">${esc(sp.name)}</span>
+        <span class="mu-track">${off ? "staat uit of is niet thuis" : sp.title ? `${esc(sp.title)}${sp.artist ? ` <small>${esc(sp.artist)}</small>` : ""}` : sp.playing ? "speelt" : "stil"}</span>
         <span class="mu-ctls">${ctl("previous", "⏮")}${ctl(sp.playing ? "pause" : "play", sp.playing ? "⏸" : "▶️")}${ctl("next", "⏭")}${vol}</span></div>
       <div class="grid">${sp.favorites.map((f) => `<button class="tile ${f.name === sp.source && sp.playing ? "on" : ""}" data-action="music" data-id="${esc(sp.id)}" data-do="favorite" data-value="${esc(f.name)}" ${off ? "disabled" : ""}>
         <span>${f.radio ? "📻" : "🎵"}</span>${esc(f.name)}</button>`).join("") || `<div class="empty">Geen Sonos-favorieten. Voeg ze toe in de Sonos-app.</div>`}</div>
@@ -850,7 +861,7 @@ function viewPhotos(el) {
   el.innerHTML = photos.length
     ? `<div class="grid" style="grid-template-columns:repeat(4,1fr)">${photos.slice(0, 24).map((p) => `<img src="/api/photos/${esc(p.id)}" style="width:100%;height:180px;object-fit:cover;border-radius:14px" loading="lazy" alt="">`).join("")}</div>
        <p><button class="btn primary" data-action="saver">📰 Het dagblad</button></p>`
-    : `<p class="empty">Koppel Immich (IMMICH_URL / IMMICH_API_KEY) om familiefoto's te tonen.</p>`;
+    : `<p class="empty">Nog geen foto's: Immich is niet gekoppeld.</p>`;
 }
 
 async function viewRewards(el) {
@@ -862,13 +873,13 @@ async function viewRewards(el) {
   const available = me ? me.points - me.pendingPoints : 0;
   const names = Object.fromEntries(state.board.people.map((p) => [p.id, p]));
   el.innerHTML = `
-    <div class="who">${kids.map((k) => `<button class="${k.id === who ? "on" : ""}" style="--c:${esc(k.color)}" data-action="rewards-who" data-id="${k.id}">${esc(k.emoji)} ${esc(k.name)} · ${k.points}⭐</button>`).join("")}</div>
+    <div class="who">${kids.map((k) => `<button class="${k.id === who ? "on" : ""}" style="--c:${esc(k.color)}" data-action="rewards-who" data-id="${k.id}"><span>${esc(k.emoji)} ${esc(k.name)}</span><span>${k.points}⭐</span></button>`).join("")}</div>
     <div class="grid">${data.rewards.map((r) => `<button class="tile" data-action="request-reward" data-id="${r.id}" data-member="${who}" ${available < r.cost ? "disabled" : ""}>
       <span>${esc(r.emoji)}</span>${esc(r.title)}<small>${r.cost}⭐</small></button>`).join("")}</div>
-    <h2 class="section-title">Wacht op goedkeuring</h2>
+    ${data.pending.length ? `<h2 class="section-title">Wacht op goedkeuring</h2>` : ""}
     ${data.pending.map((q) => `<div class="req"><span class="grow">${esc(names[q.member_id]?.emoji ?? "")} ${esc(names[q.member_id]?.name ?? "")}: ${esc(q.title)} (${q.cost}⭐)</span>
-      <button class="btn primary" data-action="decide" data-id="${q.id}" data-d="approve">✓ Goed</button>
-      <button class="btn danger" data-action="decide" data-id="${q.id}" data-d="reject">✕</button></div>`).join("") || `<div class="empty">Niets</div>`}`;
+      <button class="btn" data-action="decide" data-id="${q.id}" data-d="approve">✓ Goed</button>
+      <button class="btn danger" data-action="decide" data-id="${q.id}" data-d="reject">✕</button></div>`).join("")}`;
 }
 
 // Stars for kids who can't read numbers yet: every star drawn, in ten-frames (2 rows of 5), so "a full box" is ten.
@@ -905,7 +916,7 @@ function viewStars(el, first) {
 async function viewPerson(el) {
   const p = state.board?.people.find((x) => x.id === state.viewArg);
   if (!p) return close();
-  $("#sheet-title").textContent = `${p.emoji} ${p.name} · ${p.points}⭐`;
+  $("#sheet-title").innerHTML = `${esc(p.emoji)} ${esc(p.name)}<span class="sheet-sub">${p.points}⭐</span>`;
   const ledger = await get(`/api/members/${p.id}/ledger`);
   if (state.view !== "person") return;
   const part = (k) => p.routines.filter((r) => r.part === k).map((r) => itemHtml("routine", r, p.id)).join("") || `<div class="empty">—</div>`;
@@ -921,11 +932,11 @@ async function viewPerson(el) {
 
 const DAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"];
 const ADMIN = {
-  members: { label: "Gezin", fields: { name: ["Naam", "text"], role: ["Rol", "enum", { parent: "Ouder", child: "Kind" }], emoji: ["Emoji", "text"], color: ["Kleur", "color"], birthday: ["Verjaardag", "date"], sort: ["Volgorde", "number"] }, show: (r) => `${r.emoji} ${r.name}`, sub: (r) => (r.role === "child" ? "kind" : "ouder") + (r.birthday ? ` · 🎂 ${r.birthday}` : "") },
-  chores: { label: "Taken", fields: { title: ["Taak", "text"], emoji: ["Emoji", "text"], points: ["Punten", "number"], member_id: ["Voor", "member"], days: ["Dagen", "days"], active: ["Actief", "bool"], sort: ["Volgorde", "number"] }, show: (r) => `${r.emoji} ${r.title}`, sub: (r) => `${memberName(r.member_id) ?? "iedereen"} · ${r.points}⭐ · ${daysLabel(r.days)}${r.active ? "" : " · uit"}` },
-  routines: { label: "Routines", fields: { member_id: ["Voor", "member"], part: ["Moment", "enum", { morning: "Ochtend", evening: "Avond" }], title: ["Stap", "text"], emoji: ["Emoji", "text"], days: ["Dagen", "days"], sort: ["Volgorde", "number"] }, show: (r) => `${r.emoji} ${r.title}`, sub: (r) => `${memberName(r.member_id)} · ${r.part === "morning" ? "ochtend" : "avond"} · ${daysLabel(r.days)}` },
-  rewards: { label: "Beloningen", fields: { title: ["Beloning", "text"], emoji: ["Emoji", "text"], cost: ["Kost", "number"], active: ["Actief", "bool"], sort: ["Volgorde", "number"] }, show: (r) => `${r.emoji} ${r.title}`, sub: (r) => `${r.cost}⭐${r.active ? "" : " · uit"}` },
-  countdowns: { label: "Aftellen", fields: { title: ["Wat", "text"], date: ["Datum", "date"], emoji: ["Emoji", "text"] }, show: (r) => `${r.emoji} ${r.title}`, sub: (r) => r.date },
+  members: { label: "Gezin", fields: { name: ["Naam", "text"], role: ["Rol", "enum", { parent: "Ouder", child: "Kind" }], emoji: ["Emoji", "text"], color: ["Kleur", "color"], birthday: ["Verjaardag", "date"], sort: ["Volgorde", "number"] }, show: (r) => `${r.emoji} ${r.name}`, sub: (r) => [r.role === "child" ? "kind" : "ouder", r.birthday ? `🎂 ${r.birthday}` : ""] },
+  chores: { label: "Taken", fields: { title: ["Taak", "text"], emoji: ["Emoji", "text"], points: ["Punten", "number"], member_id: ["Voor", "member"], days: ["Dagen", "days"], active: ["Actief", "bool"], sort: ["Volgorde", "number"] }, show: (r) => `${r.emoji} ${r.title}`, sub: (r) => [memberName(r.member_id) ?? "iedereen", `${r.points}⭐`, daysLabel(r.days), r.active ? "" : "uit"] },
+  routines: { label: "Routines", fields: { member_id: ["Voor", "member"], part: ["Moment", "enum", { morning: "Ochtend", evening: "Avond" }], title: ["Stap", "text"], emoji: ["Emoji", "text"], days: ["Dagen", "days"], sort: ["Volgorde", "number"] }, show: (r) => `${r.emoji} ${r.title}`, sub: (r) => [memberName(r.member_id), r.part === "morning" ? "ochtend" : "avond", daysLabel(r.days)] },
+  rewards: { label: "Beloningen", fields: { title: ["Beloning", "text"], emoji: ["Emoji", "text"], cost: ["Kost", "number"], active: ["Actief", "bool"], sort: ["Volgorde", "number"] }, show: (r) => `${r.emoji} ${r.title}`, sub: (r) => [`${r.cost}⭐`, r.active ? "" : "uit"] },
+  countdowns: { label: "Aftellen", fields: { title: ["Wat", "text"], date: ["Datum", "date"], emoji: ["Emoji", "text"] }, show: (r) => `${r.emoji} ${r.title}`, sub: (r) => [r.date] },
 };
 const memberName = (id) => state.board?.people.find((p) => p.id === id)?.name;
 const daysLabel = (d) => (d ? d.split(",").map((n) => DAYS[n - 1]).join(" ") : "elke dag");
@@ -961,8 +972,8 @@ async function adminTable(table) {
   const def = ADMIN[table];
   const edit = state.adminEdit;
   const current = edit === "new" ? {} : rows.find((r) => r.id === edit);
-  return `<div class="rows">${rows.map((r) => `<div class="row"><span class="grow">${esc(def.show(r))} <small>${esc(def.sub(r))}</small></span>
-      <button class="chip" data-action="admin-edit" data-id="${r.id}">✏️</button>
+  return `<div class="rows">${rows.map((r) => `<div class="row edit-row" data-action="admin-edit" data-id="${r.id}"><span class="grow">${esc(def.show(r))}${def.sub(r).filter(Boolean).map((x) => `<small>${esc(x)}</small>`).join("")}</span>
+      <span class="chip" aria-hidden="true">✏️</span>
       <button class="chip" data-action="admin-del" data-table="${table}" data-id="${r.id}">🗑️</button></div>`).join("")}</div>
     ${current ? adminForm(table, current) : `<p><button class="btn primary" data-action="admin-edit" data-id="new">＋ Toevoegen</button></p>`}`;
 }
@@ -977,7 +988,7 @@ function adminForm(table, r) {
     if (type === "bool") return `<label>${label}<select name="${key}"><option value="1" ${v !== 0 ? "selected" : ""}>Ja</option><option value="0" ${v === 0 ? "selected" : ""}>Nee</option></select></label>`;
     if (type === "days") {
       const on = String(v).split(",").filter(Boolean).map(Number);
-      return `<label>${label} <small>(niets = elke dag)</small><div class="days" data-days="${key}">${DAYS.map((d, i) => `<button type="button" class="${on.includes(i + 1) ? "on" : ""}" data-action="day" data-d="${i + 1}">${d}</button>`).join("")}</div></label>`;
+      return `<label title="Niets = elke dag">${label}<div class="days" data-days="${key}">${DAYS.map((d, i) => `<button type="button" class="${on.includes(i + 1) ? "on" : ""}" data-action="day" data-d="${i + 1}">${d}</button>`).join("")}</div></label>`;
     }
     return `<label>${label}<input name="${key}" type="${type}" value="${esc(v)}"></label>`;
   };
@@ -996,7 +1007,7 @@ async function adminSettings() {
   const yes = (b) => (b ? "✅" : "—");
   return `<div class="rows">
     <div class="row"><span class="grow">Google Agenda</span>${yes(s?.integrations.calendar)}</div>
-    <div class="row"><span class="grow">Weer</span>${esc(s?.integrations.weather)}</div>
+    <div class="row" title="${esc(s?.integrations.weather ?? "")}"><span class="grow">Weer</span>${yes(s?.integrations.weather && s.integrations.weather !== "none")}</div>
     <div class="row"><span class="grow">Ophaling (Recycle!)</span>${yes(s?.integrations.recycle)}</div>
     <div class="row"><span class="grow">Food planner</span>${yes(s?.integrations.foodPlanner)}</div>
     <div class="row"><span class="grow">Immich</span>${yes(s?.integrations.immich)}</div>
@@ -1006,12 +1017,6 @@ async function adminSettings() {
   </div>
   <form class="form" id="pin-form"><label>Nieuwe ouder-PIN<input name="pin" type="password" inputmode="numeric" pattern="[0-9]*"></label>
     <div class="actions"><button type="button" class="btn primary" data-action="save-pin">PIN wijzigen</button></div></form>
-  <form class="form" id="event-form"><label>Nieuwe afspraak<input name="title" placeholder="Wat?"></label><label>Datum<input name="date" type="date" value="${localDate()}"></label>
-    <label>Uur (leeg = hele dag)<input name="time" type="time"></label>
-    <label>Herhalen<select name="repeat">${REPEAT_OPTS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label>
-    <label>Herhalen tot (leeg = altijd)<input name="until" type="date"></label>
-    ${s?.calendars?.length > 1 ? `<label>Voor wie?<select name="calendar">${s.calendars.map((c) => `<option value="${esc(c.label)}">${esc(c.label)}</option>`).join("")}</select></label>` : ""}
-    <div class="actions"><button type="button" class="btn primary" data-action="add-event" ${s?.integrations.calendar ? "" : "disabled"}>📅 Toevoegen</button></div></form>
   <p><button class="btn" data-action="reload">🔄 Herladen</button></p>`;
 }
 
@@ -1069,19 +1074,19 @@ function renderFood() {
       ${list.map((e) => `<div class="fd-meal" data-entry="${e.id}" data-date="${date}">
           <button class="fd-main" ${e.recipe ? `data-action="food-recipe" data-id="${e.recipe.id}" data-servings="${e.servings}"` : "disabled"}>
             ${e.recipe?.image ? `<img src="${esc(foodImg(e.recipe.image))}" alt="" loading="lazy">` : `<div class="ph">${e.recipe ? "🍽️" : "📝"}</div>`}
-            <span>${esc(e.recipe?.title ?? e.note)}</span>${e.recipe?.totalMinutes ? `<small>⏱ ${e.recipe.totalMinutes} min · ${e.servings} p.</small>` : ""}</button>
+            <span>${esc(e.recipe?.title ?? e.note)}</span>${e.recipe?.totalMinutes ? `<small><span>⏱ ${e.recipe.totalMinutes} min</span><span>${e.servings} p.</span></small>` : ""}</button>
           <div class="fd-tools"><button class="chip" data-action="food-pick" data-date="${date}" data-entry="${e.id}">✎</button><button class="chip" data-action="food-unplan" data-entry="${e.id}">🗑</button></div>
         </div>`).join("")}
       <button class="fd-add" data-action="food-pick" data-date="${date}">＋ ${list.length ? "Nog iets" : "Kies"}</button>
     </div>`;
   }).join("")}</div>
-  <div class="food-import"><input id="food-url" placeholder="Plak een receptlink (HelloFresh, Dagelijkse Kost, …) om te importeren"><button class="btn" data-action="food-import">📥 Importeren</button></div>`;
+  <div class="food-import"><input id="food-url" placeholder="Receptlink"><button class="btn" data-action="food-import">📥 Importeren</button></div>`;
 }
 
 function hfStrip() {
   const meals = food.box?.meals ?? [];
   if (!meals.length) return "";
-  return `<div class="hf"><div class="hf-head">📦 HelloFresh-box <small>${esc(food.box.weeks.join(" · "))}</small></div><div class="hf-row">${meals.map((m, i) => `
+  return `<div class="hf"><div class="hf-head">📦 HelloFresh-box</div><div class="hf-row">${meals.map((m, i) => `
     <div class="hf-meal">${m.image ? `<img src="${esc(m.image)}" alt="" loading="lazy">` : ""}
       <div><b>${esc(m.name)}</b>${m.planned?.next ? `<small>✓ ${esc(dayName(m.planned.next, { weekday: "short", day: "numeric" }))}</small>`
         : m.recipeId ? `<button class="chip" data-action="hf-plan" data-i="${i}">📅 Inplannen</button>`
@@ -1107,7 +1112,7 @@ async function loadPick() {
   if (!box) return;
   box.innerHTML = p.list.map((r) => `<button class="pick" data-action="pick-recipe" data-id="${r.id}">
       ${r.image ? `<img src="${esc(foodImg(r.image))}" alt="" loading="lazy">` : `<div class="ph">🍽️</div>`}
-      <span>${r.favorite ? "⭐ " : ""}${esc(r.title)}</span><small>${r.totalMinutes ? `⏱ ${r.totalMinutes} min` : ""}${r.childFriendly ? " · 🧒" : ""}${r.planned?.next ? ` · gepland ${esc(dayName(r.planned.next, { day: "numeric", month: "short" }))}` : r.planned?.last ? ` · laatst ${esc(dayName(r.planned.last, { day: "numeric", month: "short" }))}` : ""}</small></button>`).join("")
+      <span>${r.favorite ? "⭐ " : ""}${esc(r.title)}</span><small>${r.totalMinutes ? `<span>⏱ ${r.totalMinutes} min</span>` : ""}${r.childFriendly ? "<span>🧒</span>" : ""}${r.planned?.next ? `<span>gepland ${esc(dayName(r.planned.next, { day: "numeric", month: "short" }))}</span>` : r.planned?.last ? `<span>laatst ${esc(dayName(r.planned.last, { day: "numeric", month: "short" }))}</span>` : ""}</small></button>`).join("")
     || `<p class="empty">Niets gevonden.</p>`;
 }
 
@@ -1132,7 +1137,7 @@ function renderShop(el) {
   el.innerHTML = foodTabs() + `<div class="shop">
     <div class="shop-add"><input id="shop-new" placeholder="Iets toevoegen (melk, batterijen, …)"><button class="btn primary" data-action="shop-add">＋</button>
       ${food.status?.bring ? `<button class="btn" data-action="shop-send" data-to="bring">📲 Naar Bring!</button>` : ""}${food.status?.ah ? `<button class="btn" data-action="shop-send" data-to="ah">🛒 Naar AH</button>` : ""}</div>
-    <p class="empty">${open} te kopen${s.meals ? ` · voor ${s.meals} maaltijden` : ""}${s.boxMeals ? ` · 📦 ${s.boxMeals} uit de HelloFresh-box (zit in de doos)` : ""}</p>
+    <p class="empty shop-sum"><span>${open} te kopen</span>${s.boxMeals ? `<span>📦 ${s.boxMeals} uit de HelloFresh-box</span>` : ""}</p>
     <div class="shop-list">
       ${s.items.map((i) => `<button class="shop-item ${i.checked ? "done" : ""}" data-action="shop-check" data-key="${esc(i.key)}" data-on="${i.checked ? 1 : 0}"><span>${esc(i.name)}</span><small>${esc(i.amountText)}</small></button>`).join("")}
       ${s.extras.map((e) => `<button class="shop-item ${e.checked ? "done" : ""}" data-action="shop-extra" data-id="${e.id}" data-on="${e.checked ? 1 : 0}"><span>${esc(e.text)}</span><small>extra</small></button>`).join("")}
@@ -1203,7 +1208,7 @@ function viewAsk(el) {
   el.innerHTML = `
     <div class="ask-form">
       <div id="ask-reply" class="ask-reply" hidden></div>
-      <textarea id="ask-q" rows="2" placeholder="Wat wil je weten? Tik op 🎤 op het toetsenbord om in te spreken."></textarea>
+      <textarea id="ask-q" rows="2" placeholder="Wat wil je weten?"></textarea>
       <button class="btn primary" data-action="ask">Vraag</button>
     </div>
     <div class="ask-ideas">${ASK_IDEAS.map((q) => `<button class="chip" data-action="ask-idea" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
@@ -1234,16 +1239,16 @@ function md(text) {
 function renderAskList() {
   const box = $("#ask-list");
   if (!box) return;
-  if (askData && !askData.enabled) { box.innerHTML = `<p class="empty">Hermes is nog niet gekoppeld (HERMES_URL / HERMES_API_KEY).</p>`; return; }
+  if (askData && !askData.enabled) { box.innerHTML = `<p class="empty">Hermes is nog niet gekoppeld.</p>`; return; }
   const asks = askData?.data ?? [];
   const threads = asks.filter((a) => !a.thread).map((root) => [root, ...asks.filter((a) => a.thread === root.id).reverse()].sort((a, b) => a.id - b.id));
-  box.innerHTML = threads.map((t) => `<div class="ask-thread">
+  box.innerHTML = threads.map((t) => `<div class="ask-thread" title="${esc(new Date(t[0].at).toLocaleString(LOCALE, { weekday: "short", hour: "2-digit", minute: "2-digit" }))}">
       ${t.map((a) => `<div class="ask-q">🙋 ${esc(a.question)}</div>
         <div class="ask-a ${a.status}">${a.status === "done" ? md(a.answer) : a.status === "failed" ? `⚠️ ${esc(a.error)}` : a.status === "waiting" ? "⏸️ Hermes wacht op goedkeuring (Discord)." : `<span class="dots">Hermes zoekt het uit</span>`}</div>`).join("")}
-      <div class="ask-tools"><small>${esc(new Date(t[0].at).toLocaleString(LOCALE, { weekday: "short", hour: "2-digit", minute: "2-digit" }))}</small>
+      <div class="ask-tools">
         <button class="chip" data-action="ask-follow" data-id="${t[0].id}">↪ Doorvragen</button>
         <button class="chip" data-action="ask-del" data-id="${t[0].id}">🗑</button></div>
-    </div>`).join("") || `<p class="empty">Nog geen vragen. Stel er een, of tik een voorbeeld aan.</p>`;
+    </div>`).join("");
 }
 
 async function pollAsk() {
@@ -1495,7 +1500,7 @@ const ACTIONS = {
     for (const e of food.shop.extras.filter((x) => x.checked)) await api("DELETE", `/api/food/shopping/extras/${e.id}`);
     refresh("meals", "/api/meals", renderDinner); loadFood();
   },
-  async "shop-send"(b) { const r = await api("POST", `/api/food/shopping/${b.dataset.to}`, { week: food.week }); toast(`✅ ${r.sent} items verstuurd${r.skipped ? ` · ${r.skipped} zonder AH-product overgeslagen` : ""}`); },
+  async "shop-send"(b) { const r = await api("POST", `/api/food/shopping/${b.dataset.to}`, { week: food.week }); toast(`✅ ${r.sent} items verstuurd${r.skipped ? `, ${r.skipped} zonder AH-product overgeslagen` : ""}`); },
   "ask-idea": (b) => { $("#ask-q").value = b.dataset.q; $("#ask-q").focus(); },
   "ask-follow": (b) => {
     askThread = Number(b.dataset.id);
@@ -1686,15 +1691,7 @@ const ACTIONS = {
     sessionStorage.setItem("pin", state.pin);
     toast("PIN gewijzigd");
   },
-  async "add-event"() {
-    const f = Object.fromEntries(new FormData($("#event-form")));
-    await api("POST", "/api/calendar/events", f, true);
-    toast("Afspraak toegevoegd 📅");
-    state.calendar = await get("/api/calendar?days=14");
-    cal.data = {};
-    renderAgenda();
-  },
-  "cal-mode": (b) => { cal.mode = b.dataset.mode; renderView(); },
+  "cal-mode": (b) => { cal.mode = b.dataset.mode; syncUrl(); renderView(); },
   "cal-step": (b) => {
     const d = Number(b.dataset.d);
     cal.anchor = cal.mode === "day" ? addDays(cal.anchor, d) : cal.mode === "week" ? addDays(cal.anchor, 7 * d) : addMonths(cal.anchor, d);
@@ -1730,7 +1727,7 @@ const ACTIONS = {
     renderAgenda();
   },
   "cal-today": () => { cal.anchor = localDate(); renderView(); },
-  "cal-day": (b) => { cal.mode = "day"; cal.anchor = b.dataset.date; renderView(); },
+  "cal-day": (b) => { cal.mode = "day"; cal.anchor = b.dataset.date; syncUrl(); renderView(); },
   reload: () => location.reload(),
 };
 
@@ -1826,7 +1823,7 @@ function saverInfo() {
   const meal = state.meals?.data?.meals.find((x) => x.date === today);
   const bits = [
     w ? `<span><i>${WEATHER_ICON[w.now.condition] ?? ""}</i>${deg(w.now.temp)}${d0 ? ` <small>${deg(d0.max)} / ${deg(d0.min)}</small>` : ""}</span>` : "",
-    next ? `<span><i>📅</i>${esc(relDay(next.allDay ? next.start : localDate(new Date(next.start))))}${next.allDay ? "" : " " + esc(timeOf(next.start))} · ${esc(next.title)}</span>` : "",
+    next ? `<span><i>📅</i>${esc(relDay(next.allDay ? next.start : localDate(new Date(next.start))))}${next.allDay ? "" : " " + esc(timeOf(next.start))}: ${esc(next.title)}</span>` : "",
     meal?.title && new Date().getHours() < 20 ? `<span><i>🍽️</i>${esc(meal.title)}</span>` : "",
     (state.bins?.data ?? []).some((p) => p.date >= today && p.date <= addDays(today, 1)) ? `<span><i>🗑️</i>${binsLine()}</span>` : "",
   ].filter(Boolean);
@@ -1877,9 +1874,11 @@ async function start() {
 
   setInterval(() => { const n = new Date(); if (n.getHours() === 4 && n.getMinutes() === 0) location.reload(); }, 60_000);
   // Deep link, e.g. /?view=map for a kiosk start page.
-  const deep = new URLSearchParams(location.search).get("view");
+  const params = new URLSearchParams(location.search);
+  const deep = params.get("view");
+  const mode = params.get("mode");
   if (deep === "fotos" || deep === "dagblad") setTimeout(startSaver, 1500); // the photo screen, once data is in
-  else if (deep && VIEWS[deep] && deep !== "person") open(deep);
+  else if (deep && VIEWS[deep] && !["person", "stars"].includes(deep)) open(deep, deep === "week" && ["day", "month"].includes(mode) ? { mode } : null);
 }
 
 start();
